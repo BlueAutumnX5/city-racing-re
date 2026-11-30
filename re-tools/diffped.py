@@ -1,7 +1,8 @@
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import racemod
-S = r"D:\Projects Overflow\City Racing Work\re-tools"
+S = crpaths.RETOOLS
 old = open(S + r"\game_before_ped.exe", "rb").read()
 new = open(racemod.GAME, "rb").read()
 secs = racemod.sections(new)

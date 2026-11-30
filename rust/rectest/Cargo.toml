@@ -1,9 +1,0 @@
-[package]
-name = "rectest"
-version = "0.1.0"
-edition = "2021"
-description = "Loads crdrive.dll in a 32-bit process with fake game memory and drives the debug recorder (test tool)"
-
-[[bin]]
-name = "rectest"
-path = "main.rs"

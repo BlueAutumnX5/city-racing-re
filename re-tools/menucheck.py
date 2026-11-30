@@ -1,7 +1,8 @@
 """Re-read every piece of code that touches the Distance cap slot 0x0059041c and the
 Distance global 0x012cc124 inside the menu code, from the PRISTINE baseline."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import racemod
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 

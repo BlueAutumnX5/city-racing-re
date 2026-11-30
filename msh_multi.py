@@ -7,6 +7,7 @@ two dwords are almost certainly PART COUNTS, with each part carrying its own
 [v][t][verts][indices][footer]. Walk the file and see whether the parts tile it exactly.
 """
 
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -14,8 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
+STOCK = crpaths.STOCK_DATA
 STRIDE, FOOTER = 44, 40
 
 

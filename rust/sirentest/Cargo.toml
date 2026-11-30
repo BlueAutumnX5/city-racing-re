@@ -1,8 +1,0 @@
-[package]
-name = "sirentest"
-version = "0.1.0"
-edition = "2021"
-description = "crdrive.dll per-car police sirens (audio Stage 3, 2026-11-28) on the REAL 32-bit DLL and REAL DirectSound, kept inaudible"
-
-[profile.release]
-opt-level = 1

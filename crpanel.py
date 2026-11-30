@@ -666,25 +666,6 @@ EXTRA = {
             "close to that limit; running out would crash it.\n\n"
             "This flag lets it use up to 4 GB. It changes no game code. Very old games sometimes "
             "dislike it - if the game acts strange with it on, turn it off."),
-    "recorder": ("Debug recorder (for Claude)", "While you play, write what happens to a log Claude can read. F9 marks a moment.",
-                 "For finding bugs together. While this is on, every play session is written to a text file in the "
-                 "game's folder: Play logs\\<date> <time>.log. It records your driving (speed, gear, wanted level, "
-                 "lightbar, where you are) twice a second; the cars near you once a second (what each one is doing, "
-                 "how fast, the ground and road under it); when a car gets stuck; what the police do (who is blamed, "
-                 "chased, caught, and why a chase ends); what racers and traffic decide (dodge, hold, go around); slow "
-                 "frames and pauses; and a last line when the game closes normally - if that line is missing, the game "
-                 "crashed.\n\n"
-                 "Press F9 when you see something odd: it beeps and marks the moment, and Claude reads what happened "
-                 "around it.\n\n"
-                 "The files stay on your PC: about 10-20 MB per hour of play (the game's drive, C:) - delete old ones "
-                 "any time. Nothing shows on screen (unless you also tick 'last event on screen'). Turn it off when "
-                 "you do not need it."),
-    "rechud": ("Debug recorder: last event on screen", "Show the recorder's newest line under the top-left stats.",
-               "One small yellow line under the top-left stats, in the same font: the newest thing the debug recorder "
-               "wrote - police (blame, chase, caught), racer and traffic decisions, your F9 marks. It changes often.\n\n"
-               "It needs the debug recorder and the top-left stats (they tick themselves), and it hides with the stats "
-               "when you press G. It shows in screen recordings, so untick it for YouTube videos - the log keeps "
-               "recording either way."),
 }
 # extras that start TICKED for an installed state that never knew them (racemod saves known_extras at each Apply)
 DEFAULT_ON = ("hairpins",)   # 2026-11-28 player's modal: "Own panel box, on"
@@ -712,7 +693,7 @@ TABS = (
          ("nightlock", "headlights", "hlcars", "milkyway", "darknight", "revlights", "blinkers")),)),
     ("Miscellaneous", (
         ("Everything else", ("racereset", "nodamage", "boardkeep", "boardbridge", "keeplivery", "quietexit", "laa")),
-        ("For Claude (debugging)", ("recorder", "rechud")))),
+        )),
     ("Real-Time", ()),   # 2026-11-28 player: things done LIVE while the game runs, no Apply (realtime.py)
 )
 
@@ -1643,10 +1624,6 @@ class Panel(tk.Tk):
                 ("Map Editor (race paths)", lambda: self.launch("mapeditor.py"),
                  "Opens the Map Editor: draw new yellow race lines on the map. Races can only drive "
                  "on yellow lines, so new lines = new race routes."),
-                ("CPU profile (30 s)", lambda: os.startfile(os.path.join(HERE, "CPU Profile.bat")),
-                 "Measures where the game spends its CPU time (physics, traffic, rendering, the graphics "
-                 "driver...). Start the game and drive somewhere slow (the city centre), then press this: "
-                 "a window counts 30 seconds and saves a report in the work folder. Changes nothing."),
                 ("Open work folder", lambda: os.startfile(HERE),
                  "Opens the folder with all the project's tools and notes."),
                 ("Open backups", lambda: os.startfile(BACKUPS),

@@ -6,6 +6,7 @@ count. Comparing MANY files makes the constant fields obvious - they are the one
 change - and makes the size-correlated fields obvious too.
 """
 
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -14,8 +15,7 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
+STOCK = crpaths.STOCK_DATA
 
 
 def meshes():

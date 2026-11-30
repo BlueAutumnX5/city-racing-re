@@ -1,7 +1,8 @@
 """Assemble the racerfree and pedanchor code at a dummy address to measure their sizes."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re, sys
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
-src = open(r"D:\Projects Overflow\City Racing Work\racemod.py").read()
+src = open(crpaths.work(r"racemod.py")).read()
 ks = Ks(KS_ARCH_X86, KS_MODE_32)
 for name in ("_racerfree", "_pedanchor"):
     body = src.split(f"def {name}():", 1)[1]

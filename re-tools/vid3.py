@@ -1,7 +1,8 @@
 """Phase 1c: every distance reader, labelled by its function's string fingerprint,
 plus the capacity checks behind 'Trees/Grass objects too much!'."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 import xmap
 m = xmap.load()

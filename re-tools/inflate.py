@@ -1,7 +1,8 @@
 """WHY does the route come out up to 2.8x longer than the walk?
 Record every A* call: its endpoints and how many points it appended."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, random, struct, collections
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import racesim, racemod
 from racesim import u32, UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP

@@ -1,6 +1,7 @@
 """One-off edit (2026-10-04): gravity into EXTRAS/REQUIRES, the VALUED table, and generic value
 handling in `setup` and `extras`. Exact-match replacements; aborts if anything is not found."""
-p = r"D:\Projects Overflow\City Racing Work\racemod.py"
+import crpaths
+p = crpaths.work(r"racemod.py")
 t = open(p, newline="").read()
 N = "\r\n"
 

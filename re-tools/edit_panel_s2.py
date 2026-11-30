@@ -1,6 +1,7 @@
 """One-off edit (2026-10-04): the Stage 2 extras in crpanel.py - their own tab, tooltips, and a
 slider + text box for every valued extra (racemod.VALUED) besides the physics rate."""
-p = r"D:\Projects Overflow\City Racing Work\crpanel.py"
+import crpaths
+p = crpaths.work(r"crpanel.py")
 raw = open(p, "rb").read()
 crlf = b"\r\n" in raw
 t = raw.decode("utf-8").replace("\r\n", "\n")

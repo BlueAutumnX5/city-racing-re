@@ -1,11 +1,12 @@
 """Locate the GameTop URL strings and the ShellExecuteA import in each binary."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re
 import struct
 
 TARGETS = {
-    "game.exe": r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe",
-    "game-shell.exe": r"C:\Program Files (x86)\GameTop.com\City Racing RE\game-shell.exe",
-    "desktop.exe": r"C:\Program Files (x86)\GameTop.com\City Racing RE\desktop.exe",
+    "game.exe": crpaths.GAME_EXE,
+    "game-shell.exe": crpaths.game(r"game-shell.exe"),
+    "desktop.exe": crpaths.game(r"desktop.exe"),
 }
 
 for name, path in TARGETS.items():

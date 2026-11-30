@@ -1,5 +1,6 @@
 """One-off edit (2026-10-04): register policeeyes / morepolice."""
-p = r"D:\Projects Overflow\City Racing Work\racemod.py"
+import crpaths
+p = crpaths.work(r"racemod.py")
 t = open(p, newline="").read()
 N = "\r\n"
 

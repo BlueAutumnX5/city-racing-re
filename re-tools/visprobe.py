@@ -1,7 +1,8 @@
 """READ-ONLY: globals that gate drawing, plus per-car draw fields: +0xa24 distance, +0xa28
 visible flag, +0x9d0 class, +0x86c fade, +0x8b4 radius, and whether a draw object exists."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, math
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 from livewatch import Proc, find_pid, MGR, PLAYER, CAMERA, TYPES
 
 p = Proc(find_pid())

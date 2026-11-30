@@ -2,7 +2,7 @@
 # 2048 MB of VIRTUAL address space). Waits up to 30 min for the game to start, then samples
 # every 2 s until it exits. Writes memwatch_HHMMSS.csv and prints a line every 30 s plus peaks.
 param([int]$WaitMinutes = 30)
-$work = "D:\Projects Overflow\City Racing Work"
+$work = $PSScriptRoot
 $deadline = (Get-Date).AddMinutes($WaitMinutes)
 while (-not ($p = Get-Process game -ErrorAction SilentlyContinue)) {
     if ((Get-Date) -gt $deadline) { "game did not start within $WaitMinutes min"; exit 1 }

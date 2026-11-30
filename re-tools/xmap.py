@@ -1,7 +1,8 @@
 """Full reference map of game.exe + string fingerprints per function.
 Saved as a pickle so later probes load it instantly."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, pickle, re, struct, sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 import rtti
 from capstone.x86 import X86_OP_MEM, X86_OP_IMM

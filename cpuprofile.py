@@ -18,6 +18,7 @@ stack by earlier calls are rejected.
 The report goes to cpuprofile_<time>.txt next to this file (and to the console).
 Run it while driving where the FPS is low (the city centre), game in front.
 """
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import bisect
 import ctypes
 import ctypes.wintypes as wt
@@ -30,7 +31,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-GAME = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+GAME = crpaths.GAME_EXE
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)

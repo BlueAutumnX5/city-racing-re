@@ -1,8 +1,9 @@
 """Full resyncing sweep: device vtable +0x1d8 (IDirect3DDevice9::CreateQuery) loads, and the
 functions around them, to see whether coronas use occlusion queries."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, crpaths.RETOOLS)
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

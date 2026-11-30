@@ -1,6 +1,7 @@
 """Post-walk pipeline, the pathfinder, the constants - and what each function calls."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 
 def fconst(va):

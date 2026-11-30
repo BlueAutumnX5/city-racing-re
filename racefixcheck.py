@@ -13,10 +13,6 @@ from racesim import u32, UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 
-# 2026-11-12: every chaos level since carries astarfix itself; this suite adds (or leaves out) astarfix on purpose,
-# so it starts from level 3 WITHOUT it (adding it twice made build_exe abort with "baseline does not match").
-L3_NOFIX = [n for n in racemod.LEVELS[3][1] if n != "astarfix"]
-
 UNCAPPED = {"cap": [(0x00432c60, bytes.fromhex("00080000"), bytes.fromhex("00080000"),
                      "no cap (study)")]}
 
@@ -46,7 +42,7 @@ if __name__ == "__main__":
           f"{diff} different")
 
     # ---- 3. poison test with the fix on
-    sim = racesim.Sim(L3_NOFIX + ["cap", "astarfix"])
+    sim = racesim.Sim(racemod.LEVELS[3][1] + ["cap", "astarfix"])
     cur, bad, tot = {}, [0], [0]
     def ent(mu, addr, size, _):
         esp = mu.reg_read(UC_X86_REG_ESP)
@@ -73,7 +69,7 @@ if __name__ == "__main__":
          bytes.fromhex("8b442418c7000000000083ec3c5355") + b"\xe9"
          + struct.pack("<i", (racemod.ASTAR_ENTRY + 5) - (0x004dba60 + 20)), "stub")]
     import time
-    L3 = L3_NOFIX + ["cap"]
+    L3 = racemod.LEVELS[3][1] + ["cap"]
     z, e = racesim.Sim(L3 + ["zero_only"]), racesim.Sim(L3 + ["astarfix"])
     rng = random.Random(8)
     same = diff = 0
@@ -90,6 +86,6 @@ if __name__ == "__main__":
           f"time {tz:.1f}s -> {te:.1f}s ({tz/max(te,1e-9):.1f}x faster)")
 
     # ---- 4. the overflow, fix off vs on, walks uncapped (2048)
-    for label, names in (("level 3 UNCAPPED, no fix", L3_NOFIX + ["cap"]),
-                         ("level 3 UNCAPPED + astarfix", L3_NOFIX + ["cap", "astarfix"])):
+    for label, names in (("level 3 UNCAPPED, no fix", racemod.LEVELS[3][1] + ["cap"]),
+                         ("level 3 UNCAPPED + astarfix", racemod.LEVELS[3][1] + ["cap", "astarfix"])):
         racesim.run(names, 1200, label, extra=UNCAPPED)

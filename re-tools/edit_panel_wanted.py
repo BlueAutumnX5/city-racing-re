@@ -1,4 +1,5 @@
 """One-off edit (2026-10-04): panel + bat text for wantedhits and the policeeyes wanted-meter reach."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re
 
 
@@ -13,7 +14,7 @@ def edit(p, pairs):
     print("edited", p, "crlf =", crlf)
 
 
-W = r"D:\Projects Overflow\City Racing Work"
+W = crpaths.WORK
 edit(W + r"\crpanel.py", [
     ('''                   "of you (and you are wanted). With this they spot you from the distance set "
                    "below."),''', '''                   "of you (and you are wanted). With this they spot you from the distance set "

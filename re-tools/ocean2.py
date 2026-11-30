@@ -1,8 +1,9 @@
 """Revised hypothesis: the bug splices non-adjacent road points into the route, and the
 straight line between them crosses WATER. Play several races per 'session', like real
 play, and measure every straight jump: length, and how much sea it crosses."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import math, os, random, struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import assets, racesim
 from racesim import u32, SIDE, REC
 

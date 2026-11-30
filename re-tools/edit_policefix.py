@@ -1,7 +1,8 @@
 """One-off edit (2026-10-04): policefix extra - the ORIGINAL chase AI with only the backwards-route bug fixed
 (player: "temporarily revert the police code so it is using the original dumb one ... just switch the logic
 so it isn't backward"). Also: CONFLICTS (policefix vs smartpolice hook the same bytes)."""
-p = r"D:\Projects Overflow\City Racing Work\racemod.py"
+import crpaths
+p = crpaths.work(r"racemod.py")
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

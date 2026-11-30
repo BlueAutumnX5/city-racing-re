@@ -1,6 +1,7 @@
 """Open the Car Tuner (read-only: no button is pressed), screenshot it, close it."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, sys, time, ctypes
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ctypes.windll.shcore.SetProcessDpiAwareness(1)
 import tkinter as tk

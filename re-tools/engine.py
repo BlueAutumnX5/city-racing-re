@@ -1,6 +1,7 @@
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
-data = open(r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\game.exe", "rb").read()
+sys.path.insert(0, crpaths.RETOOLS)
+data = open(crpaths.STOCK_EXE, "rb").read()
 strs = set(m.group().decode("latin-1") for m in re.finditer(rb"[\x20-\x7e]{5,}", data))
 def show(label, pat, n=12):
     hits = sorted(s for s in strs if re.search(pat, s))

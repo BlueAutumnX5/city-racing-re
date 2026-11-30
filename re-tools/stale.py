@@ -1,7 +1,8 @@
 """Prove it: poison the count before every A* call. If start==end calls leave the poison
 untouched, the pathfinder never writes its count on that path."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, random, struct, collections
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import racesim, racemod
 from racesim import u32, UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX

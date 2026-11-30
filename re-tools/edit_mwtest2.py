@@ -1,5 +1,6 @@
 """Update s2check's milkyway proof for v2 (hook after the dome, own render states)."""
-p = r"D:\Projects Overflow\City Racing Work\s2check.py"
+import crpaths
+p = crpaths.work(r"s2check.py")
 t = open(p, encoding="utf-8").read()
 start = t.index("def check_milkyway():")
 end = t.index("# ================================================================== rayfast")

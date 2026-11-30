@@ -1,8 +1,9 @@
 """Small disassembly toolkit for game.exe."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re, struct, sys
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 
-EXE = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+EXE = crpaths.GAME_EXE
 data = open(EXE, "rb").read()
 pe = struct.unpack_from("<I", data, 0x3c)[0]
 nsec = struct.unpack_from("<H", data, pe + 6)[0]

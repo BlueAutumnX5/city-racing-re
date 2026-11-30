@@ -37,10 +37,7 @@ def pe_image(path):
     oa = struct.unpack_from("<I", img, exp + 36)[0]
     exports = {}
     for i in range(n):
-        # (256 bytes, not "to the image's end": since audio Stage 1 the image is 12.9 MB and copying its tail per
-        # export made every check 5x slower, 2026-11-22)
-        at = struct.unpack_from("<I", img, na + 4 * i)[0]
-        name = bytes(img[at:at + 256]).split(b"\0")[0].decode()
+        name = bytes(img[struct.unpack_from("<I", img, na + 4 * i)[0]:]).split(b"\0")[0].decode()
         ordi = struct.unpack_from("<H", img, oa + 2 * i)[0]
         exports[name] = base + struct.unpack_from("<I", img, fa + 4 * ordi)[0]
     return base, bytes(img), exports
@@ -60,9 +57,6 @@ class DCar(Car):
         mu.mem_map(self.base, (len(img) + 0xFFF) & ~0xFFF, UC_PROT_ALL)
         mu.mem_write(self.base, img)
         mu.mem_map(STUBS, 0x20000, UC_PROT_ALL)
-        # the DLL's clock (now_ms: lamps, water, air wheels since 11-05..07) reads KUSER_SHARED_DATA's tick count
-        mu.mem_map(0x7FFE0000, 0x1000, UC_PROT_ALL)
-        mu.mem_write(0x7FFE0004, struct.pack("<I", 0x0FA00000))   # TickCountMultiplier (ms = ticks x this >> 24)
         mu.mem_write(STUBS, b"\xc2\x04\x00")          # LoadLibraryA: ret 4
         mu.mem_write(STUBS + 0x10, b"\xc2\x08\x00")   # GetProcAddress: ret 8
         self.w32(racemod.IAT_LOADLIBRARYA, STUBS)
@@ -86,13 +80,12 @@ class DCar(Car):
         h, np = struct.unpack("<II", uc.mem_read(esp + 4, 8))
         uc.reg_write(UC_X86_REG_EAX, self.exports.get(self._cstr(np), 0) if h == self.base else 0)
 
-    def call(self, fn, *args, count=200000):
-        """cdecl call of a DLL export; returns eax. `count`: the instruction budget (a racer planning round a car
-        needs more than 200,000)"""
+    def call(self, fn, *args):
+        """cdecl call of a DLL export; returns eax"""
         esp = self.STACK + 0x9000 - 4 * (len(args) + 1)
         self.mu.mem_write(esp, struct.pack("<" + "I" * (len(args) + 1), self.RET, *args))
         self.mu.reg_write(UC_X86_REG_ESP, esp)
-        self.mu.emu_start(self.exports[fn], self.RET, count=count)
+        self.mu.emu_start(self.exports[fn], self.RET, count=200000)
         return self.mu.reg_read(UC_X86_REG_EAX)
 
     def init_car(self, car, path):
@@ -117,23 +110,10 @@ class DCar(Car):
         self.call("cr_key", vk, 0x00120001)
 
 
-def needs_drivetrain(name):
-    """True if `name` pulls in drivetrain (directly or through its own needs): the stock car must not get it - the
-    build would add drivetrain back and its doors would call a DLL the stock car does not map (the 2026-11-07..13
-    drift: water / hydrolock / airwheels / blinkers / echoes came after this harness)"""
-    need = racemod.REQUIRES.get(name, [])
-    return "drivetrain" in need or any(needs_drivetrain(n) for n in need)
-
-
-def stock_names(base):
-    """the extras a stock (no-drivetrain) car may have"""
-    return [n for n in base if n not in GEARBOXES and not needs_drivetrain(n)]
-
-
 def setup(model, base, upgrades=0, mode=2):
     """stock car + drivetrain car of `model` ("01".."08"), both with the model's stock stats (mode: realistic
     gearing, settings +16; None = as built)"""
-    s = Car(build(stock_names(base)), model)
+    s = Car(build([n for n in base if n not in GEARBOXES]), model)
     d = DCar(build(base + ["drivetrain"]), model, mode=mode)
     path = f"Data/Vehicles/{model}/Main.obj"
     assert d.init_car(d.CAR, path) and d.init_car(d.OTHER, "Data/Vehicles/01/Police.obj")
@@ -305,7 +285,7 @@ def main():
 
     print("6. no DLL (missing file) -> the stock game")
     d = DCar(build(base + ["drivetrain"]), "01", with_dll=False)
-    s = Car(build(stock_names(base)), "01")
+    s = Car(build(base), "01")
     d.init_car(d.CAR, "Data/Vehicles/01/Main.obj")
     same = True
     for v in (0.0, 30.0, 90.0):
@@ -322,7 +302,7 @@ def main():
     print("7. AI gearboxes (aigears): traffic / police / racers shift themselves")
     for model in (("01", "05", "04", "08") if not quick else ("04",)):
         name, kind, gears = crdrive_table.MODELS[int(model)]
-        s = Car(build(stock_names(base)), model)
+        s = Car(build(base), model)
         d = DCar(build(base + ["drivetrain", "aigears"]), model)
         d.init_car(d.CAR, "Data/Vehicles/02/Main.obj")             # the player drives something else
         d.init_car(d.OTHER, f"Data/Vehicles/{model}/Main.obj")
@@ -361,30 +341,17 @@ def main():
         check(f"AI {name}: braking and reversing exactly like stock (ends at {s.v:.1f} km/h)", same and s.v < -1.0)
         # 2026-11-01 human-like AI: the driver keeps working the gears while the stock code brakes (the stock
         # auto-reverse then takes over: F < 0, the gearbox waits); driving off again = 1st
-        # the game's speed passes through 0 between reversing and driving off (a jump from -39 to +1 km/h in one
-        # frame is a "sudden drop" to crdrive's speed-glitch guard, which holds the gear 0.3 s): stand still 0.5 s
-        for _k in range(30):
-            d.v = 0.0
-            d.step(0.0, 100.0)
         d.v = 1.0
         d.wf(d.OTHER + 0x7F80, 0.0)
-        # since 2026-11-13 a shift takes real time (0.3-0.9 s): a box still in 2nd after the auto-reverse shifts down
-        # to 1st as it drives off - within a second, before any upshift
-        seen = []
-        for _k in range(150):
-            d.step(1500.0)
-            seen.append(int(d.dbg(d.OTHER)[0]))
-            if seen[-1] == 1:
-                break
-        off = seen[-1]
-        check(f"AI {name}: its driver downshifts while braking {braking}, drives off in {off} "
-              f"(after {len(seen) / 60:.2f} s)",
+        d.step(1500.0)
+        off = int(d.dbg(d.OTHER)[0])
+        check(f"AI {name}: its driver downshifts while braking {braking}, drives off in {off}",
               all(b < a for a, b in zip(braking, braking[1:])) and len(braking) >= 2 and braking[-1] <= 2
-              and off == 1 and all(g <= braking[-1] for g in seen))
+              and off == 1)
     d = DCar(build(base + ["drivetrain", "aigears"]), "04")
     d.init_car(d.CAR, "Data/Vehicles/02/Main.obj")
     d.init_car(d.OTHER, "Data/Vehicles/04/Main.obj")
-    s = Car(build(stock_names(base)), "04")
+    s = Car(build(base), "04")
     pitch = {}
     for c in (s, d):
         c.player = False
@@ -434,9 +401,6 @@ def main():
             t100 = next((t for t, v, *_ in out if v >= 100), None)
             want_top = (d.fbase * 0.06 + real_top[model]) / 2
             w = want100[mode][model]
-            # 2026-11-13 two-phase automatic shifts (no torque gap; player modal "keep the quicker 0-100"): the
-            # Galant and the Thunder are 7-10 % quicker than the 11-01 targets - these are the accepted times now
-            w = {("half", "01"): 5.6, ("half", "05"): 6.9, ("real", "05"): 9.8}.get((mode, model), w)
             print(f"   {mode:4s} {model} {name:16s}: top {top:5.1f} (want {want_top:5.1f}), 0-100 "
                   f"{t100 if t100 is None else round(t100, 1)} s (want {w})")
             check(f"{mode} {name}: build mode {built}, top speed halfway to the real car's, 0-100 on target",

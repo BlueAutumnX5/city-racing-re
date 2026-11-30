@@ -1,9 +1,10 @@
 """For every instruction the view patch repoints, locate the 4-byte constant address inside
 it in the BASELINE exe, and print the exact (va, old, new) for racemod. Also verifies each
 in-place constant's reader count so nothing shared is edited in place."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, crpaths.RETOOLS)
 import racemod
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 import xmap

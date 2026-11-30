@@ -1,6 +1,7 @@
 """Who writes this+0x100/0x108/0x110 (0x012d0de0/de8/df0)?  And is P really 2048 entries?"""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 
 for g in (0x012d0de0, 0x012d0de8, 0x012d0df0):

@@ -1,5 +1,6 @@
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, re, glob, collections
-root = r"D:\Projects Overflow\City Racing Work\extracted\World\files\Data"
+root = crpaths.work(r"extracted\World\files\Data")
 cnt = collections.Counter(); parts = collections.Counter(); ex = {}; eff = collections.Counter()
 files = glob.glob(root + r"\**\*.obj", recursive=True)
 for f in files:

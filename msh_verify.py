@@ -15,6 +15,7 @@ Hypothesis:
 If filesize == 8 + v*44 + t*6 + 40 for all 647 files, the format is solved.
 """
 
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import math
 import os
 import struct
@@ -24,8 +25,7 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
+STOCK = crpaths.STOCK_DATA
 STRIDE = 44
 HDR = 8
 FOOTER = 40

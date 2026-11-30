@@ -2,12 +2,13 @@
 extract everything to a scratch folder, edit two textures' PNGs (one recoloured at the same size, one
 replaced at 2x resolution), build with the install folder pointed at another scratch folder, then
 compare every archive entry with the stock one."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, shutil, sys, time
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import assets, crpak, ddsmip
 from PIL import Image
 
-T = r"D:\Projects Overflow\City Racing Work\re-tools\_assettest"
+T = crpaths.work(r"re-tools\_assettest")
 OUT, INST = os.path.join(T, "extract"), os.path.join(T, "install")
 shutil.rmtree(T, ignore_errors=True)
 os.makedirs(INST)

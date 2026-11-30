@@ -12,9 +12,10 @@ Encoding for a 32-bit displacement: FF /2 with mod=10b ->
 Finding Clear/BeginScene/EndScene/Present at their expected offsets validates the whole
 approach before trusting the SetTransform hits.
 """
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct
 
-PATH = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+PATH = crpaths.GAME_EXE
 d = open(PATH, "rb").read()
 
 SECS = [('.text', 0x1000, 0x16622b, 0x400, 0x166400),

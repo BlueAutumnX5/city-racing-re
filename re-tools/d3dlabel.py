@@ -1,8 +1,9 @@
 """Annotated disassembly with IDirect3DDevice9 / texture / surface vtable names on indirect calls.
 The receiving interface is not known statically, so both device and texture names are shown
 where they differ. Usage: d3dlabel.py <start> <end>"""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, re
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from adis import annotate
 
 DEV = ["QueryInterface", "AddRef", "Release", "TestCooperativeLevel", "GetAvailableTextureMem",

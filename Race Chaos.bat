@@ -2,8 +2,7 @@
 rem City Racing race-course / RNG patcher.
 rem EASIER: double-click "RE Control Panel.bat" - every switch and value below in one
 rem window, with sliders, explanations and previews. This file still works the same.
-rem Bare "python" on this PC hits the Microsoft Store stub, so the real interpreter
-rem is spelled out in full - same as Map Editor.bat and Car Tuner.bat.
+rem The interpreter comes from _py.bat (the repo's .venv made by setup.bat).
 rem
 rem   "Race Chaos.bat"            show what is patched
 rem   "Race Chaos.bat" level 3    apply a level
@@ -82,8 +81,8 @@ rem Editing game.exe needs write access to Program Files (it has had it since th
 rem folder permissions were fixed; if you ever see "access denied", run as admin).
 rem Every change rebuilds game.exe from the clean backup, so nothing stacks, and the
 rem Car Tuner (Objects.pak) never touches game.exe - the two are independent.
+call "%~dp0_py.bat" || (pause & exit /b 1)
 
-set PY=%LOCALAPPDATA%\Programs\Python\Python314\python.exe
 
 if "%~1"=="" (
     "%PY%" "%~dp0racemod.py" show

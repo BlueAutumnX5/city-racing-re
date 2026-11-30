@@ -1,9 +1,10 @@
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, struct, hashlib
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import racemod, racesim
-INST = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+INST = crpaths.GAME_EXE
 import json
-st = json.load(open(racemod.STATE if hasattr(racemod, "STATE") else r"D:\Projects Overflow\City Racing Work\racemod_state.json"))
+st = json.load(open(racemod.STATE if hasattr(racemod, "STATE") else crpaths.work(r"racemod_state.json")))
 names = st["race"] + ["slack", "dataslack", "rdataslack", "rdataexec", "glow", "racerfree", "fadein", "spawnreach"] + st["extras"]
 names = [n for n in names if not n.startswith("-")]
 changed = True                                   # every dependency, the way racemod.apply resolves them

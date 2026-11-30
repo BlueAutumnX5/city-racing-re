@@ -10,6 +10,7 @@ stalled on the graphics driver / iGPU / Windows). READ-ONLY: nothing in the game
 import csv
 import datetime
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -21,7 +22,7 @@ import cpuprofile
 SLOW = 25.0
 SETTLE_ROWS = 2              # seconds after a pause / alt-tab left out (cpuprofile.SETTLE does the same)
 BUSY, IDLE = 80, 40         # busiest thread, % of one core: >= BUSY = CPU-bound, < IDLE = waiting
-PWSH = r"C:\Program Files\PowerShell\7\pwsh.exe"
+PWSH = shutil.which("pwsh") or shutil.which("powershell") or r"C:\Program Files\PowerShell\7\pwsh.exe"
 
 
 def summary(path):

@@ -1,8 +1,9 @@
 """Phase 1b: who reads/writes the near/far floats, the max table, and the Distance global?
 Accurate xrefs: decode every instruction in .text and inspect its operands, rather than
 searching raw bytes (which matches addresses embedded in unrelated instructions)."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 from capstone import CS_OP_MEM, CS_OP_IMM
 from capstone.x86 import X86_OP_MEM, X86_OP_IMM

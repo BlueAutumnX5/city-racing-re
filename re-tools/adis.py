@@ -1,7 +1,8 @@
 """Annotated disassembly: every static memory operand shows its float/int value, every
 call shows its target's string fingerprint. Usage: adis.py <start> [<end>]"""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 import xmap
 from capstone.x86 import X86_OP_MEM, X86_OP_IMM

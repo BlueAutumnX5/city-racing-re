@@ -1,7 +1,8 @@
 """Context around each reader of a constant: the function start, a few instructions before
 and after the reference (resynced from the function start so the decode is exact)."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from adis import annotate, S
 import bisect
 

@@ -132,7 +132,7 @@ class Sim:
         mu.hook_add(UC_HOOK_CODE, self._probe, begin=AT_PASS1_END, end=AT_PASS1_END)
 
         # ---- world data, then the GAME's own graph rebuild
-        e, _, p, _ = crpak.load_archive(os.environ.get("RACESIM_WORLD", assets.LIVE), "World")
+        e, _, p, _ = crpak.load_archive(assets.LIVE, "World")
         files = {n: pl for (n, _, _), pl in zip(e, p)}
         self.route = files["Data/Landscape/GlobalRoute.dat"]
         mu.mem_write(ROUTE, self.route)

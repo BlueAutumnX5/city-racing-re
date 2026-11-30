@@ -1,7 +1,8 @@
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
-data = open(r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\game.exe", "rb").read()
+data = open(crpaths.STOCK_EXE, "rb").read()
 pe = struct.unpack_from("<I", data, 0x3c)[0]
 nsec = struct.unpack_from("<H", data, pe + 6)[0]
 opt = struct.unpack_from("<H", data, pe + 20)[0]

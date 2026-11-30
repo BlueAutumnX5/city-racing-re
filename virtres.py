@@ -1,8 +1,9 @@
 """Examine the 1024/768 proximity hits in .rdata and .data that were never inspected,
 plus hunt for a hardcoded virtual resolution as ints or floats."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct
 
-PATH = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+PATH = crpaths.GAME_EXE
 d = open(PATH, "rb").read()
 
 SECS = [('.text', 0x1000, 0x16622b, 0x400, 0x166400),

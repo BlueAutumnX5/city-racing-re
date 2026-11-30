@@ -4,8 +4,9 @@ x86 MSVC layout:  vtable[-1] -> CompleteObjectLocator {sig=0, off, cdOff, pTypeD
                   TypeDescriptor {pVFTable, spare, char name[] ".?AVClass@@"}
 Also collects every function start we can prove (call targets + vtable entries), so any
 address can be attributed to its containing function."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 
 RD = [s for s in SECS if s[0] == ".rdata"][0]

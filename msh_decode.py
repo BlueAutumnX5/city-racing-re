@@ -13,6 +13,7 @@ From Data/Landscape/02_02/SideWalks.msh (186 bytes, the smallest mesh):
 appearing exactly 44 bytes apart, and by consecutive vertices sharing a Y of 16.47.
 """
 
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -20,8 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
+STOCK = crpaths.STOCK_DATA
 STRIDE = 44
 
 

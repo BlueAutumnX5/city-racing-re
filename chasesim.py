@@ -9,17 +9,8 @@ bookkeeping and sounds). A simple car model then moves the police car from those
 You stand still on a road cell; the police start on a road cell 40..70 m away, facing along their own
 route, at 50 km/h. A case is chosen only when the road route is clearly bent (route >= 1.15 x the
 straight line), i.e. there is a corner to take. The police car "crashes" when its centre enters a
-cell outside the world (kind 0) or with anything in StaticObjectsPlaceMap - NOTE (decoded 2026-11-06,
-after this was written): 1..84 there is GRASS only, 85..169 grass + a tree, 170..255 a stone; buildings
-are not in that map. So a "crash" is mostly the car's centre clipping a grass verge: a strict proxy.
-
-THE WORLD IS PINNED (2026-11-14): the chases are drawn at random (seed 11) from the map's road cells, so
-every World Editor edit swapped in a different 60 and moved the result +-5 points around the 85 % bar
-(the live map 80 %, factory 78 % on seed 11 but 92-97 % on seeds 12-15; the SAME 300 chases on the live
-and the pinned map gave identical results). The check now runs on testdata\chase-world-2026-09-24 (the RE
-World.pak as it was 2026-09-24..11-07, the map the 85 % bar was set on: 54/60, crash 6, 5.7 s), so it
-tests the police CODE. --live = the installed map (information, map edits change the sample).
-Usage: chasesim.py [--n 200] [--live]      compares stock (installed extras) vs + smartpolice
+non-road map cell (a building block).
+Usage: chasesim.py [--n 200]      compares stock (installed extras) vs + smartpolice
 """
 import math
 import os
@@ -173,16 +164,8 @@ def cases(chase, n, seed=11):
     return out
 
 
-PINNED_WORLD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "chase-world-2026-09-24")
-
-
 def main():
     n = int(sys.argv[sys.argv.index("--n") + 1]) if "--n" in sys.argv else 200
-    if "--live" not in sys.argv:
-        racesim.assets.LIVE = PINNED_WORLD            # Sim (World.pak) and Chase (place map) both read it
-        print(f"map: pinned {PINNED_WORLD} (--live for the installed one)")
-    else:
-        print(f"map: LIVE {racesim.assets.LIVE} (map edits change which chases are drawn)")
     stock = Chase(BASE)
     smart = Chase(BASE + ["smartpolice"])
     cs = cases(stock, n)

@@ -2,15 +2,16 @@
 instruction whose text matches a regex (default: the shared 60.0 at 0x568ec4), with its
 function and fingerprint, marked 'same' / 'CHANGED' between the two builds.
 Usage: refsweep.py [regex]"""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, crpaths.RETOOLS)
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]
 fn = lambda a: S[bisect.bisect_right(S, a) - 1]
 md = Cs(CS_ARCH_X86, CS_MODE_32)
-INSTALLED = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+INSTALLED = crpaths.GAME_EXE
 
 
 def sweep(buf):

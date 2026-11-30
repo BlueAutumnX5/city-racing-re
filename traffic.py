@@ -1,4 +1,5 @@
 """Locate how City Racing decides how many traffic cars exist."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import collections
 import os
 import re
@@ -8,9 +9,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
-EXE = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+STOCK = crpaths.STOCK_DATA
+EXE = crpaths.GAME_EXE
 
 print("=" * 78)
 print("1. traffic-related entries in the archives")

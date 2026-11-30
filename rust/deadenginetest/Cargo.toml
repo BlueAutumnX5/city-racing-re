@@ -1,8 +1,0 @@
-[package]
-name = "deadenginetest"
-version = "0.1.0"
-edition = "2021"
-description = "crdrive.dll: a blown AI engine winds down and goes silent (player 2026-11-08) on the REAL 32-bit DLL"
-
-[profile.release]
-opt-level = 1

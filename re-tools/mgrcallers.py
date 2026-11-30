@@ -1,8 +1,9 @@
 """For each function that touches the racer list, list every call site and the `this` (ecx)
 it is called with - to prove the base register is always the traffic manager 0x02649368."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, crpaths.RETOOLS)
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

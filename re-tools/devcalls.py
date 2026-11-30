@@ -1,7 +1,8 @@
 """For every instruction that reads the device global [0x025a1824], follow forward (<=24 insns) to the
 first `call [reg+off]` and name the IDirect3DDevice9 method. Grouped by containing function."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, re, collections
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import *
 import xmap, rtti
 import re as _re, os as _os

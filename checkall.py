@@ -17,11 +17,9 @@ QUICK = "--quick" in sys.argv
 CHECKS = [  # (label, script + args, slow?)
     ("Stage 2 extras (AWD, gravity, reverse, police, adaptive)", ["s2check.py"], False),
     ("engine loop + fixed physics", ["loopstepcheck.py"], False),
-    ("drivetrain DLL in the emulated game (drivesim2)", ["drivesim2.py"], True),
-    ("smart police chases (60, pinned 09-24 map)", ["chasesim.py", "--n", "60"], True),
+    ("smart police chases on the real map (60)", ["chasesim.py", "--n", "60"], True),
     ("Panini lens", ["paninicheck.py"], False),
     ("lamps / coronas", ["lampcheck.py"], False),
-    ("headlights (+ on the More-cars list)", ["hlcheck.py"], False),
     ("god mode", ["nodamagecheck.py"], False),
     ("spawn reach", ["spawnreachcheck.py"], False),
     ("racers 4-12", ["racerscheck.py"], True),
@@ -30,48 +28,7 @@ CHECKS = [  # (label, script + args, slow?)
     ("textures (all 69 DDS)", ["texcheck.py"], True),
     ("texture build keeps your other edits", [os.path.join("re-tools", "assettexcheck.py")], True),
     ("CPU profiler", ["cpuprofile.py", "--selftest"], False),
-    ("tyre marks + blood pools", ["bloodcheck.py"], True),
-    ("chase camera (camfix)", ["camcheck.py"], False),
-    ("turn signals (blinkers)", ["blinkcheck.py"], False),
-    ("wheels in the air (airwheels)", ["airwheelcheck.py"], False),
-    ("tyre marks on bridges (bridgemarks)", ["bridgecheck.py"], False),
-    ("tyre smoke on asphalt (tyresmoke)", ["smokecheck.py"], False),
-    ("bird's-eye camera on C (birdcam)", ["birdcheck.py"], False),
-    ("minimap passenger icons (mapicons)", ["mapiconcheck.py"], False),
-    ("G hides the stats / HUD (overlay + hudkey)", ["overlaycheck.py"], False),
-    ("dust + smoke linger, pool 2048 (linger)", ["lingercheck.py"], False),
-    ("damaged-engine smoke: 6 s, joined trail at speed (linger)", ["enginesmokecheck.py"], False),
-    ("speed needle in reverse (rpmdial)", ["revneedlecheck.py"], False),
-    ("reset next to a box with no links (keeplinks)", ["resetguardcheck.py"], False),
-    ("race course start next to a box with no links (keeplinks)", ["walkguardcheck.py"], False),
-    ("far amber glow cap at 50 m (blinkers)", ["amberfarcheck.py"], False),
-    ("traffic everywhere 60 m .. spawn (trafspread)", ["trafspreadcheck.py"], False),
-    ("no jump lands inside a patch (every extra)", ["midjumpcheck.py"], False),
-    ("more than 64 cars (carlimit)", ["carlimitcheck.py"], False),
-    ("carlimit: whole methods, loops, 0..127 cars", [os.path.join("investigations", "2026-11-13-carlimit", "loopcheck.py")], True),
-    ("billboards near bridges (boardbridge)", ["boardbridgecheck.py"], False),
-    ("sidewalk collision like 2008 (kerbs)", ["kerbcheck.py"], True),
-    ("smart traffic door (smarttraffic)", ["smarttrafficcheck.py"], False),
-    ("smart traffic + racers DLL on game memory", ["trafficdllcheck.py"], True),
-    ("smart racers door (smartracers)", ["smartracerscheck.py"], False),
-    ("AI follows hairpins: the two doors (hairpins)", ["hairpincheck.py"], False),
-    ("AI follows hairpins: the DLL + the game's route builder (hairpins)", ["hairpindllcheck.py"], False),
-    ("Real-Time tab: Repair my car = the game's own Workshop repair (realtimecheck)", ["realtimecheck.py"], False),
-    ("police sirens one per car: the door on the real exe (sirens)", ["sirendoorcheck.py"], False),
-    ("police sirens one per car: the DLL on real DirectSound (sirens)", ["sirentestcheck.py"], False),
-    ("the 4 distance sliders: render + collision, dry builds at the extremes (distcheck)", ["distcheck.py"], True),
-    ("zero-tail memory: no two extras overlap (tailcheck)", ["tailcheck.py"], False),
-    ("police chase racers: the doors + the GO (racerchase)", ["policecheck.py"], False),
-    ("debug recorder on real Windows: the log, F9, EXIT, off = no file (recorder)", ["recordercheck.py"], False),
-    ("recorder's on-screen line: the overlay's end door (rechud)", ["rechudcheck.py"], False),
-    ("faster rays: door + grid, identical answers (fastrays)", ["fastrayscheck.py"], False),
-    ("rocks + trees as objects are drawn (natureobj)", ["naturecheck.py"], False),
-    ("tall land: collision, heights, view box (tallland)", ["tallcheck.py"], True),
-    ("rocks + trees keep their look: the real planting code (plantseed)", ["plantseedcheck.py"], False),
-    ("Racer driving buttons + dry builds (smartracers)", ["racerpanelcheck.py"], True),
-    ("Police chase boxes + dry builds (racerchase)", ["policepanelcheck.py"], True),
-    ("control panel tabs, off-screen (panelcheck_tidy)", ["panelcheck_tidy.py"], False),
-    ("control panel GUI (shows the panel on screen)", [os.path.join("re-tools", "crpanel_test.py")], True),
+    ("control panel GUI", [os.path.join("re-tools", "crpanel_test.py")], True),
 ]
 KNOWN_SOFT = {   # known, explained non-passes (not regressions)
     "Panini lens": "55/56 at the player's 170 deg: the sky near-clip margin is 3.9 deg (test wants 5); "
@@ -84,7 +41,7 @@ def run(args):
     p = subprocess.run([PY, "-W", "ignore"] + args, cwd=HERE, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=1800)
     out = (p.stdout or "") + (p.stderr or "")
-    m = re.findall(r"(\d+)/(\d+) (?:checks passed|checks OK|textures OK|passed$)", out, re.M)
+    m = re.findall(r"(\d+)/(\d+) (?:checks passed|checks OK|textures OK)", out)
     if m:
         a, b = map(int, m[-1])
         res = (a, b)

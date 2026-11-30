@@ -13,6 +13,7 @@ Renders:
   citymap.png         1200x1200 composite: terrain + roads + buildings
 """
 
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -21,9 +22,8 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = (r"D:\Projects Overflow\City Racing RE backups"
-         r"\2026-09-20_original-native\Data")
-OUT = r"D:\Projects Overflow\City Racing Work\maps"
+STOCK = crpaths.STOCK_DATA
+OUT = crpaths.work(r"maps")
 
 
 # ----------------------------------------------------------------- PNG writer

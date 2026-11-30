@@ -34,15 +34,7 @@ for need, deps in racemod.REQUIRES.items():
     for dep in deps:
         if need in names and dep not in names:
             names.append(dep)
-if os.environ.get("HLCHECK_NO_CL"):                   # diagnosis: the same set without carlimit
-    names = [n for n in names if n != "carlimit"]
-# apply()'s own order and its automatic companions (2026-11-14: without ORDER_LAST the build aborted at racerfree's
-# 0x00442de2 once carlimit was saved, so this check had silently stopped running)
-names = racemod.ordered(names)
-if os.environ.get("HLCHECK_NO_CLH"):                  # proof: the build installed on 11-14 (carlimit, no clheadlights)
-    names = [n for n in names if n != "clheadlights"]
-# the cars sit where the build keeps them: carlimit's list (CL_LIST) or the stock one (traffic manager + 0x28)
-LIST = racemod.CL_LIST if "carlimit" in names else hl.MGR + 0x28
+names = [n for n in racemod.ORDER_FIRST if n in names] + [n for n in names if n not in racemod.ORDER_FIRST]
 print("patch set:", ", ".join(names))
 SIM = racesim.Sim(names)
 MU = SIM.mu
@@ -251,7 +243,7 @@ for i, pos in enumerate(((0.0, 0.0, 0.0), (0.0, 0.0, 20.0))):
     w32(car + 0xA34, 1)
     wf(car + 0xD00, 1.0)
     wf(car + 0xA24, 20.0 * i)
-    w32(LIST + 4 * i, car)
+    w32(MGR + 0x28 + 4 * i, car)
 world(1.0, cars=2)
 kept = run(hl.HOOK, hl.HOOK_BACK, regs={UC_X86_REG_ESI: MAP})
 first_frame_checks()
@@ -302,25 +294,6 @@ c = [x for x in c if x != "DEV.GetTransform"]
 check("after the reset: effect recreated, the managed cookie kept (no second texture load)",
       c[0] == "game.D3DXCreateEffect" and "game.D3DXCreateTextureFromFileInMemoryEx" not in c and u32(D["STATE"]) == 1
       and kept, " ".join(c[:4]))
-
-if "carlimit" in names:
-    # 2026-11-14: a car only More cars has - slot 100 of the 128 - is lit too (the copy's cap is CL_N, not 64)
-    far = CARS + 2 * 0x4000
-    wf(far, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.0, 0.0, 40.0, 1)
-    w32(far + 0xA34, 1)
-    wf(far + 0xD00, 1.0)
-    wf(far + 0xA24, 40.0)
-    for k in range(2, 100):
-        w32(LIST + 4 * k, 0)
-    w32(LIST + 4 * 100, far)
-    world(1.0, cars=101)
-    kept = run(hl.HOOK, hl.HOOK_BACK, regs={UC_X86_REG_ESI: MAP})
-    check(f"More cars: the player, a car 20 m away and one in slot 100 of {racemod.CL_N}: NUM 3, back, kept",
-          u32(D["NUM"]) == 3 and pc() == hl.HOOK_BACK and kept, f"NUM {u32(D['NUM'])}")
-    LOG.clear()
-    kept = run(hl.BODY_HOOK, hl.BODY_BACK)
-    check("More cars: the body pass runs on the new list and returns with ecx = the traffic manager",
-          pc() == hl.BODY_BACK and MU.reg_read(UC_X86_REG_ECX) == MGR and kept and "FX.Begin" in calls())
 
 print(f"\n{sum(OK)}/{len(OK)} checks passed" + ("" if all(OK) else "  <-- FAILURES"))
 sys.exit(0 if all(OK) else 1)

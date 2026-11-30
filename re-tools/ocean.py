@@ -4,8 +4,9 @@ Each attempt is a FRESH emulator = a freshly launched game: every route buffer i
 zero. The first race after 'launch' runs with the A* bug live (no astarfix). If the
 bug splices unwritten slots into the route, those slots are zero = cell (0,0) = the
 top-left corner of the map, which is open sea."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import math, os, random, struct, sys
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, crpaths.WORK)
 import assets, racesim
 from racesim import u32, SIDE, REC
 

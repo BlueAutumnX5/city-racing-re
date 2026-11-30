@@ -1,6 +1,7 @@
 """Resolve the static-object loader's effect-type jump table (0x00419400) to effect slots."""
+import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, struct
-sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
+sys.path.insert(0, crpaths.RETOOLS)
 from crdis import data, va2raw, md
 
 for ins in md.disasm(data[va2raw(0x00418e20):va2raw(0x00418e4e)], 0x00418e20):

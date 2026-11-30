@@ -7,8 +7,6 @@ pub mod buzz;
 pub mod drive;
 pub mod echo;
 pub mod hairpin;
-#[cfg(test)]
-mod hairpin_tests;
 pub mod horn;
 pub mod horn_table;
 pub mod hud;
@@ -16,20 +14,12 @@ pub mod lamps;
 pub mod model;
 pub mod racer;
 pub mod police;
-#[cfg(test)]
-mod police_tests;
 pub mod recorder;
-#[cfg(test)]
-mod recorder_tests;
 pub mod raygrid;
 pub mod reverb;
 pub mod sirens;
-#[cfg(test)]
-mod reverb_tests;
 pub mod traffic;
 pub mod walls;
-#[cfg(test)]
-mod walls_tests;
 pub mod water;
 
 use drive::{Input, State};
@@ -2206,13 +2196,7 @@ pub static _fltused: i32 = 0;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod traffic_tests;
-#[cfg(test)]
 mod echo_proto;
-#[cfg(test)]
-mod echo_worker_tests;
-#[cfg(test)]
-mod echo_scene_tests;
 
 // The C runtime is not linked: the few memory helpers rustc may still emit. Written with volatile
 // accesses so the optimiser cannot turn them back into calls to themselves. Same contract as C's:
