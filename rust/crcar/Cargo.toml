@@ -1,0 +1,13 @@
+[package]
+name = "crcar"
+version = "0.1.0"
+edition = "2021"
+description = "Rust vehicle data and tuning tools for City Racing RE"
+
+[dependencies]
+crpak = { path = "../crpak" }
+crpaths = { path = "../crpaths" }
+
+[[bin]]
+name = "crcar"
+path = "src/main.rs"
