@@ -1,6 +1,4 @@
-use crcar::{
-    build_overrides, build_preset, overlay_object_layer, read_roster, short_name, TUNABLES,
-};
+use crcar::{build_preset, install_built, install_overrides, read_roster, short_name, TUNABLES};
 use crpaths::Paths;
 use std::collections::BTreeMap;
 use std::env;
@@ -207,9 +205,6 @@ fn apply_preset(
     fields: &[(&str, &str)],
     cars: &str,
 ) -> Result<(), Box<dyn Error>> {
-    if game_running()? {
-        return Err("game.exe is running; close it before applying car changes".into());
-    }
     let built = build_preset(source, fields, cars)?;
     println!(
         "preset '{preset}' on cars '{cars}' - {} field changes",
@@ -224,8 +219,14 @@ fn apply_preset(
             );
         }
     }
-    install_built(target, layer, built)?;
+    let report = install_built(target, layer, built)?;
     println!("applied preset '{preset}' to {}", target.display());
+    println!(
+        "wrote and verified Objects.hdr ({} bytes) and Objects.pak ({} bytes) in {}",
+        report.header_bytes,
+        report.payload_bytes,
+        target.display()
+    );
     Ok(())
 }
 
@@ -235,120 +236,19 @@ fn apply_overrides(
     layer: &Path,
     overrides: &BTreeMap<String, BTreeMap<String, String>>,
 ) -> Result<(), Box<dyn Error>> {
-    if game_running()? {
-        return Err("game.exe is running; close it before applying car changes".into());
-    }
-    let built = build_overrides(source, overrides)?;
-    println!("per-cell overrides - {} field changes", built.changes.len());
-    install_built(target, layer, built)?;
+    let report = install_overrides(source, target, layer, overrides)?;
+    println!(
+        "per-cell overrides - {} field changes",
+        report.field_changes
+    );
     println!("applied per-cell overrides to {}", target.display());
-    Ok(())
-}
-
-fn install_built(
-    target: &Path,
-    layer: &Path,
-    mut built: crcar::BuiltPreset,
-) -> Result<(), Box<dyn Error>> {
-    overlay_object_layer(&mut built.names, &mut built.payloads, layer)?;
-    let (hdr, pak) = crpak::build_archive(&built.names, &built.payloads)?;
-    atomic_replace(&target.join("Objects.hdr"), &hdr)?;
-    atomic_replace(&target.join("Objects.pak"), &pak)?;
-    let (entries, stored) = crpak::read_index(target.join("Objects.hdr"))?;
-    let installed_pak = std::fs::read(target.join("Objects.pak"))?;
-    if stored != Some(entries.len() as u32) {
-        return Err(format!(
-            "read-back index count mismatch: {stored:?} for {} entries",
-            entries.len()
-        )
-        .into());
-    }
-    if let Some(last) = entries.last() {
-        let end = u64::from(last.off) + u64::from(last.size);
-        if end != installed_pak.len() as u64 {
-            return Err(format!(
-                "read-back payload size mismatch: index ends at {end}, file has {} bytes",
-                installed_pak.len()
-            )
-            .into());
-        }
-    }
-    let vehicles = read_roster(target)?;
-    for change in &built.changes {
-        let Some(expected) = change.old.as_ref().map(|_| change.new.as_str()) else {
-            continue;
-        };
-        let car = vehicles
-            .iter()
-            .find(|car| car.archive_name == change.archive_name)
-            .ok_or("applied vehicle missing on read-back")?;
-        let index = TUNABLES
-            .iter()
-            .position(|field| *field == change.field)
-            .ok_or("unknown tunable field")?;
-        if car.values[index].as_deref() != Some(expected) {
-            return Err(format!(
-                "read-back mismatch: {} {}",
-                change.archive_name, change.field
-            )
-            .into());
-        }
-    }
     println!(
         "wrote and verified Objects.hdr ({} bytes) and Objects.pak ({} bytes) in {}",
-        hdr.len(),
-        pak.len(),
+        report.header_bytes,
+        report.payload_bytes,
         target.display()
     );
     Ok(())
-}
-
-fn atomic_replace(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    use std::io::Write;
-    let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(".new");
-    let tmp = PathBuf::from(tmp);
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Storage::FileSystem::{
-            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-        };
-        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
-        let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let ok = unsafe {
-            MoveFileExW(
-                from.as_ptr(),
-                to.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-    }
-    #[cfg(not(windows))]
-    std::fs::rename(tmp, path)?;
-    Ok(())
-}
-
-fn game_running() -> Result<bool, Box<dyn Error>> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let output = std::process::Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq game.exe"])
-            .creation_flags(0x08000000)
-            .output()?;
-        return Ok(String::from_utf8_lossy(&output.stdout).contains("game.exe"));
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(false)
-    }
 }
 
 fn print_preview(

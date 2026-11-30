@@ -9,7 +9,6 @@ crcar = { path = "../crcar" }
 crpaths = { path = "../crpaths" }
 egui-macroquad = "0.17.3"
 macroquad = "0.4.16"
-serde_json = "1"
 
 [[bin]]
 name = "cr-tuner"

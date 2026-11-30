@@ -251,7 +251,6 @@ dependencies = [
  "crpaths",
  "egui-macroquad",
  "macroquad",
- "serde_json",
 ]
 
 [[package]]

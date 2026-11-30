@@ -9,8 +9,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-cargo build --manifest-path "rust\crcar\Cargo.toml" --bin crcar
-if errorlevel 1 exit /b %errorlevel%
-
 cargo run --manifest-path "rust\crgui\Cargo.toml" --bin cr-tuner
 if errorlevel 1 pause

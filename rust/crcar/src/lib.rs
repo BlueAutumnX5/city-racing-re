@@ -3,7 +3,7 @@
 use crpak::{build_archive, latin1, load_archive, xor80};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const TUNABLES: [&str; 13] = [
     "Base Health",
@@ -44,6 +44,13 @@ pub struct BuiltPreset {
     pub payloads: Vec<Vec<u8>>,
     pub hdr: Vec<u8>,
     pub pak: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplyReport {
+    pub field_changes: usize,
+    pub header_bytes: usize,
+    pub payload_bytes: usize,
 }
 
 /// Apply preset values to an archive in memory and rebuild its sequential .hdr/.pak pair.
@@ -149,6 +156,140 @@ pub fn build_overrides(
         hdr,
         pak,
     })
+}
+
+/// Install per-cell edits using the same verified archive path as the CLI.
+/// The source is treated as the factory archive; the target is the install or a
+/// disposable test copy. The World Editor object layer is applied last.
+pub fn install_overrides(
+    source: impl AsRef<Path>,
+    target: impl AsRef<Path>,
+    layer_dir: impl AsRef<Path>,
+    overrides: &BTreeMap<String, BTreeMap<String, String>>,
+) -> io::Result<ApplyReport> {
+    let built = build_overrides(source, overrides)?;
+    install_built(target, layer_dir, built)
+}
+
+/// Install an already built archive, apply the World Editor object overlay,
+/// then verify the index, payload extent, and every edited field on read-back.
+pub fn install_built(
+    target: impl AsRef<Path>,
+    layer_dir: impl AsRef<Path>,
+    mut built: BuiltPreset,
+) -> io::Result<ApplyReport> {
+    ensure_game_closed()?;
+    let target = target.as_ref();
+    overlay_object_layer(&mut built.names, &mut built.payloads, layer_dir)?;
+    let (hdr, pak) = build_archive(&built.names, &built.payloads)?;
+    atomic_replace(&target.join("Objects.hdr"), &hdr)?;
+    atomic_replace(&target.join("Objects.pak"), &pak)?;
+    let (entries, stored) = crpak::read_index(target.join("Objects.hdr"))?;
+    let installed_pak = std::fs::read(target.join("Objects.pak"))?;
+    if stored != Some(entries.len() as u32) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "read-back index count mismatch: {stored:?} for {} entries",
+                entries.len()
+            ),
+        ));
+    }
+    if let Some(last) = entries.last() {
+        let end = u64::from(last.off) + u64::from(last.size);
+        if end != installed_pak.len() as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "read-back payload size mismatch: index ends at {end}, file has {} bytes",
+                    installed_pak.len()
+                ),
+            ));
+        }
+    }
+    let vehicles = read_roster(target)?;
+    for change in &built.changes {
+        let Some(expected) = change.old.as_ref().map(|_| change.new.as_str()) else {
+            continue;
+        };
+        let car = vehicles
+            .iter()
+            .find(|car| car.archive_name == change.archive_name)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "applied vehicle missing on read-back",
+                )
+            })?;
+        let index = TUNABLES
+            .iter()
+            .position(|field| *field == change.field)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown tunable field"))?;
+        if car.values[index].as_deref() != Some(expected) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "read-back mismatch: {} {}",
+                    change.archive_name, change.field
+                ),
+            ));
+        }
+    }
+    Ok(ApplyReport {
+        field_changes: built.changes.len(),
+        header_bytes: hdr.len(),
+        payload_bytes: pak.len(),
+    })
+}
+
+fn ensure_game_closed() -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq game.exe"])
+            .creation_flags(0x08000000)
+            .output()?;
+        if String::from_utf8_lossy(&output.stdout).contains("game.exe") {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "game.exe is running; close it before applying car changes",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn atomic_replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".new");
+    let tmp = PathBuf::from(tmp);
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(windows))]
+    std::fs::rename(tmp, path)?;
+    Ok(())
 }
 
 /// Overlay the World Editor's object-layer files onto a rebuilt Objects archive.

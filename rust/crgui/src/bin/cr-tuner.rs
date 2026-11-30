@@ -1,10 +1,9 @@
-use crcar::{read_roster, Vehicle, TUNABLES};
+use crcar::{install_overrides, read_roster, Vehicle, TUNABLES};
 use crpaths::Paths;
 use egui_macroquad::egui;
 use macroquad::prelude::*;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 const PRESETS: [&str; 6] = ["stock", "police", "fast", "op", "flip", "insane"];
 
@@ -146,72 +145,23 @@ impl Tuner {
             return;
         }
 
-        let json_path = self.paths.local.join("cr-tuner-overrides.json");
-        let serialized = match serde_json::to_vec_pretty(&overrides) {
-            Ok(data) => data,
-            Err(error) => {
-                self.status = format!("Could not prepare overrides: {error}");
-                return;
-            }
-        };
-        if let Err(error) = std::fs::create_dir_all(&self.paths.local)
-            .and_then(|_| std::fs::write(&json_path, serialized))
-        {
-            self.status = format!("Could not write temporary override data: {error}");
-            return;
-        }
-        self.run_apply(&json_path, false);
-    }
-
-    fn run_apply(&mut self, json_path: &Path, restore: bool) {
-        let helper = match car_tool_path() {
-            Ok(path) => path,
-            Err(error) => {
-                self.status = format!("Could not locate the Rust Car Tuner archive tool: {error}");
-                return;
-            }
-        };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let layer = root.join("mods").join("World edits").join("objects");
-        self.status = if restore {
-            "Restoring factory car stats; retaining World Editor object overlays…".into()
-        } else {
-            "Applying car stats from factory data and retaining World Editor object overlays…"
-                .into()
-        };
-        let mut command = Command::new(helper);
-        command
-            .arg("apply-json")
-            .arg(json_path)
-            .arg("--source")
-            .arg(&self.paths.stock_data)
-            .arg("--target")
-            .arg(&self.paths.live_data)
-            .arg("--layer")
-            .arg(layer);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let result = command.output();
-        let _ = std::fs::remove_file(json_path);
-        match result {
-            Ok(output) if output.status.success() => {
-                self.status = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                if !restore {
-                    self.load_roster_after_apply();
-                }
+        self.status = "Applying car stats and retaining World Editor object overlays…".into();
+        match install_overrides(
+            &self.paths.stock_data,
+            &self.paths.live_data,
+            &layer,
+            &overrides,
+        ) {
+            Ok(report) => {
+                self.status = format!(
+                    "Applied {} field(s); Objects.hdr {} bytes, Objects.pak {} bytes.",
+                    report.field_changes, report.header_bytes, report.payload_bytes
+                );
+                self.load_roster_after_apply();
             }
-            Ok(output) => {
-                let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                self.status = if detail.is_empty() {
-                    format!("Apply failed with exit status {}", output.status)
-                } else {
-                    format!("Apply failed: {detail}")
-                };
-            }
-            Err(error) => self.status = format!("Could not run archive apply: {error}"),
+            Err(error) => self.status = format!("Apply failed: {error}"),
         }
     }
 
@@ -243,22 +193,23 @@ impl Tuner {
 
     fn restore(&mut self) {
         let empty = BTreeMap::<String, BTreeMap<String, String>>::new();
-        let json_path = self.paths.local.join("cr-tuner-overrides.json");
-        let bytes = match serde_json::to_vec(&empty) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.status = format!("Could not prepare stock restore: {error}");
-                return;
-            }
-        };
-        if let Err(error) = std::fs::create_dir_all(&self.paths.local)
-            .and_then(|_| std::fs::write(&json_path, bytes))
-        {
-            self.status = format!("Could not prepare stock restore: {error}");
-            return;
-        }
         self.clear();
-        self.run_apply(&json_path, true);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let layer = root.join("mods").join("World edits").join("objects");
+        match install_overrides(
+            &self.paths.stock_data,
+            &self.paths.live_data,
+            &layer,
+            &empty,
+        ) {
+            Ok(report) => {
+                self.status = format!(
+                    "Restored factory car values; Objects.hdr {} bytes, Objects.pak {} bytes. Index verified.",
+                    report.header_bytes, report.payload_bytes
+                );
+            }
+            Err(error) => self.status = format!("Stock restore failed: {error}"),
+        }
     }
 
     fn awd_fix_status(&self) -> &'static str {
@@ -472,41 +423,6 @@ fn number_like(value: &str) -> bool {
     !integer.is_empty()
         && integer.bytes().all(|b| b.is_ascii_digit())
         && fraction.bytes().all(|b| b.is_ascii_digit())
-}
-
-fn car_tool_path() -> std::io::Result<PathBuf> {
-    if let Some(configured) = std::env::var_os("CR_CAR_EXE") {
-        return Ok(PathBuf::from(configured));
-    }
-    let current = std::env::current_exe()?;
-    let filename = if cfg!(windows) { "crcar.exe" } else { "crcar" };
-    let sibling = current.with_file_name(filename);
-    if sibling.is_file() {
-        return Ok(sibling);
-    }
-    let project_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let profile = if cfg!(debug_assertions) {
-        "debug"
-    } else {
-        "release"
-    };
-    let candidate = project_root
-        .join("rust")
-        .join("crcar")
-        .join("target")
-        .join(profile)
-        .join(filename);
-    if candidate.is_file() {
-        return Ok(candidate);
-    }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        format!(
-            "looked for {} and {}",
-            sibling.display(),
-            candidate.display()
-        ),
-    ))
 }
 
 #[macroquad::main("City Racing - Car Tuner")]
