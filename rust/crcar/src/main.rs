@@ -1,5 +1,8 @@
-use crcar::{build_preset, overlay_object_layer, read_roster, short_name, TUNABLES};
+use crcar::{
+    build_overrides, build_preset, overlay_object_layer, read_roster, short_name, TUNABLES,
+};
 use crpaths::Paths;
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -164,8 +167,33 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
             apply_preset(&source, &target, &layer, preset, fields, &cars)?;
         }
+        "apply-json" => {
+            let input = args.get(1).ok_or("usage: crcar apply-json <overrides.json> [--source Data] [--target Data] [--layer objects]")?;
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let paths = Paths::resolve(&root);
+            let mut source = paths.stock_data;
+            let mut target = paths.live_data;
+            let mut layer = root.join("mods").join("World edits").join("objects");
+            let mut i = 2;
+            while i < args.len() {
+                if i + 1 >= args.len() {
+                    return Err(format!("{} requires a value", args[i]).into());
+                }
+                match args[i].as_str() {
+                    "--source" => source = PathBuf::from(&args[i + 1]),
+                    "--target" => target = PathBuf::from(&args[i + 1]),
+                    "--layer" => layer = PathBuf::from(&args[i + 1]),
+                    option => return Err(format!("unknown option {option:?}").into()),
+                }
+                i += 2;
+            }
+            let json = std::fs::read(input)?;
+            let overrides: BTreeMap<String, BTreeMap<String, String>> =
+                serde_json::from_slice(&json)?;
+            apply_overrides(&source, &target, &layer, &overrides)?;
+        }
         _ => {
-            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [--emit output-dir] [data-dir]\n  crcar apply <preset> [--cars selection] [--source Data] [--target Data] [--layer objects]");
+            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [--emit output-dir] [data-dir]\n  crcar apply <preset> [--cars selection] [--source Data] [--target Data] [--layer objects]\n  crcar apply-json <overrides.json> [--source Data] [--target Data] [--layer objects]");
         }
     }
     Ok(())
@@ -182,7 +210,7 @@ fn apply_preset(
     if game_running()? {
         return Err("game.exe is running; close it before applying car changes".into());
     }
-    let mut built = build_preset(source, fields, cars)?;
+    let built = build_preset(source, fields, cars)?;
     println!(
         "preset '{preset}' on cars '{cars}' - {} field changes",
         built.changes.len()
@@ -196,6 +224,32 @@ fn apply_preset(
             );
         }
     }
+    install_built(target, layer, built)?;
+    println!("applied preset '{preset}' to {}", target.display());
+    Ok(())
+}
+
+fn apply_overrides(
+    source: &Path,
+    target: &Path,
+    layer: &Path,
+    overrides: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<(), Box<dyn Error>> {
+    if game_running()? {
+        return Err("game.exe is running; close it before applying car changes".into());
+    }
+    let built = build_overrides(source, overrides)?;
+    println!("per-cell overrides - {} field changes", built.changes.len());
+    install_built(target, layer, built)?;
+    println!("applied per-cell overrides to {}", target.display());
+    Ok(())
+}
+
+fn install_built(
+    target: &Path,
+    layer: &Path,
+    mut built: crcar::BuiltPreset,
+) -> Result<(), Box<dyn Error>> {
     overlay_object_layer(&mut built.names, &mut built.payloads, layer)?;
     let (hdr, pak) = crpak::build_archive(&built.names, &built.payloads)?;
     atomic_replace(&target.join("Objects.hdr"), &hdr)?;
@@ -221,16 +275,9 @@ fn apply_preset(
     }
     let vehicles = read_roster(target)?;
     for change in &built.changes {
-        let Some(expected) = fields
-            .iter()
-            .find(|(field, _)| *field == change.field)
-            .map(|(_, value)| *value)
-        else {
+        let Some(expected) = change.old.as_ref().map(|_| change.new.as_str()) else {
             continue;
         };
-        if change.old.is_none() {
-            continue;
-        }
         let car = vehicles
             .iter()
             .find(|car| car.archive_name == change.archive_name)

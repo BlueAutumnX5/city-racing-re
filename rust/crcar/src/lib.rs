@@ -1,6 +1,7 @@
 //! Read-only vehicle roster parsing shared by the Rust Car Tuner tools.
 
 use crpak::{build_archive, latin1, load_archive, xor80};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
@@ -78,6 +79,62 @@ pub fn build_preset(
                     new: (*new).to_string(),
                 }),
                 None => {}
+            }
+        }
+        if edited != plain {
+            *payload = xor80(&edited);
+        }
+    }
+    let (hdr, pak) = build_archive(&names, &payloads)?;
+    Ok(BuiltPreset {
+        changes,
+        names,
+        payloads,
+        hdr,
+        pak,
+    })
+}
+
+/// Apply the Car Tuner's per-cell edits to an archive in memory.
+///
+/// `overrides` maps exact archive member names to tunable field/value pairs.
+/// Values are trimmed; blank cells leave the factory value untouched, matching
+/// the existing Python Car Tuner. Unknown cars, unsupported fields, and fields
+/// absent from a car payload are ignored. Source files are never changed.
+pub fn build_overrides(
+    data_dir: impl AsRef<Path>,
+    overrides: &BTreeMap<String, BTreeMap<String, String>>,
+) -> io::Result<BuiltPreset> {
+    let (entries, _, mut payloads, _) = load_archive(data_dir, "Objects")?;
+    let names: Vec<String> = entries.iter().map(|entry| latin1(&entry.name)).collect();
+    let mut changes = Vec::new();
+    for (name, payload) in names.iter().zip(payloads.iter_mut()) {
+        let Some(car_overrides) = overrides.get(name) else {
+            continue;
+        };
+        if !is_vehicle(name) {
+            continue;
+        }
+        let plain = xor80(payload);
+        let mut edited = plain.clone();
+        let model = model_name(&latin1(&plain));
+        for field in TUNABLES {
+            let Some(value) = car_overrides.get(field) else {
+                continue;
+            };
+            let value = value.trim();
+            if value.is_empty() {
+                continue;
+            }
+            if let Some(Some(old)) = replace_field(&mut edited, field.as_bytes(), value.as_bytes())
+            {
+                changes.push(FieldChange {
+                    archive_name: name.clone(),
+                    model: model.clone(),
+                    field: field.to_string(),
+                    old: Some(latin1(&old)),
+                    new: value.to_string(),
+                });
             }
         }
         if edited != plain {
