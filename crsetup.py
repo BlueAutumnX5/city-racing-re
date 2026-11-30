@@ -130,6 +130,15 @@ def step_racemod_baseline():
     pristine exe with ONE byte blanked (raw 0x16920c, the 'h' of http://www.gametop.com/stats/cityracing.html,
     so the game cannot phone home on exit - see exepatch.py noads). Made the same way here, so Apply gives the
     very same game.exe as on the first laptop."""
+    configured = os.environ.get("CR_SETUP_EXE")
+    exe_name = "crsetup.exe" if os.name == "nt" else "crsetup"
+    candidates = [configured] if configured else []
+    candidates.extend(os.path.join(HERE, "rust", "crsetup", "target", profile, exe_name)
+                     for profile in ("release", "debug"))
+    for exe in candidates:
+        if exe and os.path.isfile(exe):
+            return subprocess.run([exe, "baseline"], cwd=HERE).returncode == 0
+
     print("== racemod baseline (pristine game.exe + the no-phone-home byte)")
     if os.path.isfile(crpaths.RACEMOD_BACKUP):
         same = sha(crpaths.RACEMOD_BACKUP) == BASELINE_SHA

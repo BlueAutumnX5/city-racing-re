@@ -10,6 +10,8 @@ const MANIFEST: &str = "docs/MANIFEST-sha256_2026-09-20.txt";
 const STOCK_NAME: &str = "2026-09-20_original-native";
 const ARCHIVES: [&str; 4] = ["Objects", "Textures", "World", "SD"];
 const MUTABLE_PREFIXES: [&str; 3] = ["Save\\", "Game.ini", "unins000.dat"];
+const NOADS_RAW: usize = 0x16920C;
+const BASELINE_SHA256: &str = "8ceeb06a2c629d8eb379c18ddc5b70890e858063f7fdba2076f54ccaa21216c2";
 
 #[derive(Clone, Debug)]
 struct ManifestEntry {
@@ -51,8 +53,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         "verify-live" => verify_command(&paths.game_dir.path, &root),
         "verify-stock" => verify_command(&paths.stock_dir, &root),
         "backup" => backup(&paths, &root),
+        "baseline" => create_racemod_baseline(&paths),
         _ => {
-            println!("City Racing Rust setup\n\nusage:\n  crsetup paths\n  crsetup verify-live\n  crsetup verify-stock\n  crsetup backup");
+            println!("City Racing Rust setup\n\nusage:\n  crsetup paths\n  crsetup verify-live\n  crsetup verify-stock\n  crsetup backup\n  crsetup baseline");
             Ok(())
         }
     }
@@ -199,6 +202,44 @@ fn backup(paths: &Paths, project: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn create_racemod_baseline(paths: &Paths) -> Result<(), Box<dyn Error>> {
+    println!("== racemod baseline (pristine game.exe plus the verified no-phone-home byte)");
+    if paths.racemod_backup.is_file() {
+        let (_, hash) = hash_file(&paths.racemod_backup)?;
+        if hash == BASELINE_SHA256 {
+            println!("  OK - baseline already matches the expected SHA-256");
+        } else {
+            println!("  present, but not the first-laptop baseline (kept unchanged)");
+        }
+        return Ok(());
+    }
+
+    let mut bytes = std::fs::read(&paths.stock_exe)?;
+    if bytes.get(NOADS_RAW..NOADS_RAW + 4) != Some(&b"http"[..]) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the pristine game.exe does not contain the expected URL at the known offset; baseline not created",
+        )
+        .into());
+    }
+    bytes[NOADS_RAW] = 0;
+    let hash = sha256_bytes(&bytes);
+    if hash != BASELINE_SHA256 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("baseline SHA-256 {hash} differs from expected; baseline not created"),
+        )
+        .into());
+    }
+
+    if let Some(parent) = paths.racemod_backup.parent() {
+        fs_create_dir(parent)?;
+    }
+    std::fs::write(&paths.racemod_backup, &bytes)?;
+    println!("  OK - {}", paths.racemod_backup.display());
+    Ok(())
+}
+
 fn fs_create_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir_all(path)
 }
@@ -300,9 +341,17 @@ fn hash_file(path: &Path) -> io::Result<(u64, String)> {
         hasher.update(&buffer[..read]);
         size += read as u64;
     }
-    let digest = hasher.finalize();
-    let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok((size, hex))
+    Ok((size, digest_hex(hasher.finalize().as_slice())))
+}
+
+fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    digest_hex(hasher.finalize().as_slice())
+}
+
+fn digest_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn join_manifest_path(root: &Path, relative: &str) -> PathBuf {

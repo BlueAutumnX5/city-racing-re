@@ -13,7 +13,7 @@ Windows only for now.
 > [!IMPORTANT]
 > This tool has only been tested on my current system setup. Please report any compatibility issues or error logs in GitHub [**Issues**](https://github.com/BlueAutumnX5/city-racing-re/issues)!
 1. Install City Racing from GameTop. The default folder is fine, and so is the renamed `City Racing RE` folder.
-2. Double-click **`setup.bat`**. When Cargo is available, the pristine backup check and copy run in Rust; the remaining generated setup steps still use Python. Without Cargo, setup falls back to the Python backup step. It:
+2. Double-click **`setup.bat`**. When Cargo is available, pristine backup verification/copy and racemod baseline creation run in Rust; the remaining generated setup steps still use Python. Without Cargo, setup falls back to the Python implementations. It:
    - finds Python 3.12+, or installs Python 3.14 with `winget`;
    - makes `.venv\` and installs `requirements.txt` into it;
    - finds the game through its uninstall registry entry;
