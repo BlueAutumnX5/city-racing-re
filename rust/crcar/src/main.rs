@@ -1,4 +1,4 @@
-use crcar::{read_roster, short_name, TUNABLES};
+use crcar::{build_preset, read_roster, short_name, TUNABLES};
 use crpaths::Paths;
 use std::env;
 use std::error::Error;
@@ -115,11 +115,17 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .ok_or_else(|| format!("unknown preset {preset_name:?}"))?;
             let mut cars = "all".to_string();
             let mut data_arg = None;
+            let mut emit_dir = None;
             let mut i = 2;
             while i < args.len() {
                 if args[i] == "--cars" {
                     i += 1;
                     cars = args.get(i).ok_or("--cars requires a selection")?.clone();
+                } else if args[i] == "--emit" {
+                    i += 1;
+                    emit_dir = Some(PathBuf::from(
+                        args.get(i).ok_or("--emit requires a directory")?,
+                    ));
                 } else {
                     data_arg = Some(args[i].as_str());
                 }
@@ -128,10 +134,10 @@ fn run() -> Result<(), Box<dyn Error>> {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let paths = Paths::resolve(root);
             let data_dir = data_arg.map(PathBuf::from).unwrap_or(paths.stock_data);
-            print_preview(&data_dir, preset, fields, &cars)?;
+            print_preview(&data_dir, preset, fields, &cars, emit_dir.as_deref())?;
         }
         _ => {
-            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [data-dir]");
+            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [--emit output-dir] [data-dir]");
         }
     }
     Ok(())
@@ -142,35 +148,37 @@ fn print_preview(
     preset: &str,
     fields: &[(&str, &str)],
     cars: &str,
+    emit_dir: Option<&Path>,
 ) -> Result<(), Box<dyn Error>> {
-    let vehicles = read_roster(data_dir)?;
+    let built = build_preset(data_dir, fields, cars)?;
+    let mut grouped: Vec<(String, String, Vec<&crcar::FieldChange>)> = Vec::new();
+    for change in &built.changes {
+        if let Some((_, _, changes)) = grouped
+            .iter_mut()
+            .find(|(name, _, _)| name == &change.archive_name)
+        {
+            changes.push(change);
+        } else {
+            grouped.push((
+                change.archive_name.clone(),
+                change.model.clone(),
+                vec![change],
+            ));
+        }
+    }
     let mut rows = Vec::new();
-    for car in vehicles {
-        if !selected(&car.archive_name, cars) {
-            continue;
-        }
-        let mut changes = Vec::new();
-        for (field, value) in fields {
-            let Some(index) = TUNABLES.iter().position(|candidate| candidate == field) else {
-                continue;
-            };
-            let old = car.values[index].as_deref();
-            match old {
-                Some(old) if old != *value => {
-                    changes.push((*field, old.to_string(), value.to_string()))
-                }
-                None => changes.push((*field, "(absent)".to_string(), value.to_string())),
-                _ => {}
-            }
-        }
-        if changes.is_empty() {
-            continue;
-        }
-        let mut row = format!("  {}  ({})\n", short_name(&car.archive_name), car.model);
-        for (field, old, value) in changes {
-            let absent = old == "(absent)";
+    for (name, model, changes) in &grouped {
+        let mut row = format!("  {}  ({model})\n", short_name(name));
+        for change in changes {
+            let (old, absent) = change
+                .old
+                .as_deref()
+                .map_or(("(absent)", true), |v| (v, false));
             row.push_str(&format!(
-                "      {field:<22} {old:>8}  ->  {value}{}\n",
+                "      {:<22} {:>8}  ->  {}{}\n",
+                change.field,
+                old,
+                change.new,
                 if absent {
                     "   <-- FIELD NOT FOUND, skipped"
                 } else {
@@ -195,30 +203,20 @@ fn print_preview(
         for row in rows {
             print!("{row}\n");
         }
-        println!("(preview only - nothing written)");
+        println!("(preview only - game files unchanged)");
+    }
+    println!(
+        "built Objects.pak {} bytes, Objects.hdr {} bytes",
+        built.pak.len(),
+        built.hdr.len()
+    );
+    if let Some(out) = emit_dir {
+        std::fs::create_dir_all(out)?;
+        std::fs::write(out.join("Objects.hdr"), &built.hdr)?;
+        std::fs::write(out.join("Objects.pak"), &built.pak)?;
+        println!("preview archive written to {}", out.display());
     }
     Ok(())
-}
-
-fn selected(name: &str, spec: &str) -> bool {
-    if !crcar::is_vehicle(name) {
-        return false;
-    }
-    let rest = name.strip_prefix("Data/Vehicles/").unwrap_or(name);
-    let Some((number, kind)) = rest.split_once('/') else {
-        return false;
-    };
-    match spec {
-        "all" => true,
-        "players" => kind == "Main.obj",
-        _ => spec.split(',').any(|item| {
-            item.trim()
-                .parse::<u8>()
-                .ok()
-                .map(|n| format!("{n:02}") == number)
-                .unwrap_or(false)
-        }),
-    }
 }
 
 fn parse_list_args(args: &[String]) -> Result<(String, Option<&str>), Box<dyn Error>> {

@@ -1,6 +1,6 @@
 //! Read-only vehicle roster parsing shared by the Rust Car Tuner tools.
 
-use crpak::{latin1, load_archive, xor80};
+use crpak::{build_archive, latin1, load_archive, xor80};
 use std::io;
 use std::path::Path;
 
@@ -25,6 +25,127 @@ pub struct Vehicle {
     pub archive_name: String,
     pub model: String,
     pub values: Vec<Option<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldChange {
+    pub archive_name: String,
+    pub model: String,
+    pub field: String,
+    pub old: Option<String>,
+    pub new: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct BuiltPreset {
+    pub changes: Vec<FieldChange>,
+    pub hdr: Vec<u8>,
+    pub pak: Vec<u8>,
+}
+
+/// Apply preset values to an archive in memory and rebuild its sequential .hdr/.pak pair.
+/// The source files are never changed.
+pub fn build_preset(
+    data_dir: impl AsRef<Path>,
+    fields: &[(&str, &str)],
+    cars: &str,
+) -> io::Result<BuiltPreset> {
+    let (entries, _, mut payloads, _) = load_archive(data_dir, "Objects")?;
+    let names: Vec<String> = entries.iter().map(|entry| latin1(&entry.name)).collect();
+    let mut changes = Vec::new();
+    for (name, payload) in names.iter().zip(payloads.iter_mut()) {
+        if !selected(name, cars) {
+            continue;
+        }
+        let plain = xor80(payload);
+        let mut edited = plain.clone();
+        for (field, new) in fields {
+            match replace_field(&mut edited, field.as_bytes(), new.as_bytes()) {
+                Some(Some(old)) => changes.push(FieldChange {
+                    archive_name: name.clone(),
+                    model: model_name(&latin1(&plain)),
+                    field: (*field).to_string(),
+                    old: Some(latin1(&old)),
+                    new: (*new).to_string(),
+                }),
+                Some(None) => changes.push(FieldChange {
+                    archive_name: name.clone(),
+                    model: model_name(&latin1(&plain)),
+                    field: (*field).to_string(),
+                    old: None,
+                    new: (*new).to_string(),
+                }),
+                None => {}
+            }
+        }
+        if edited != plain {
+            *payload = xor80(&edited);
+        }
+    }
+    let (hdr, pak) = build_archive(&names, &payloads)?;
+    Ok(BuiltPreset { changes, hdr, pak })
+}
+
+fn selected(name: &str, spec: &str) -> bool {
+    if !is_vehicle(name) {
+        return false;
+    }
+    let rest = name.strip_prefix("Data/Vehicles/").unwrap_or(name);
+    let (number, kind) = rest.split_once('/').unwrap_or(("", ""));
+    match spec {
+        "all" => true,
+        "players" => kind == "Main.obj",
+        _ => spec.split(',').any(|item| {
+            item.trim()
+                .parse::<u8>()
+                .ok()
+                .is_some_and(|n| format!("{n:02}") == number)
+        }),
+    }
+}
+
+/// Returns `None` when unchanged, `Some(None)` when absent/empty, and `Some(Some(old))`
+/// when a value was changed.
+fn replace_field(text: &mut Vec<u8>, field: &[u8], new: &[u8]) -> Option<Option<Vec<u8>>> {
+    let mut start = 0;
+    while start < text.len() {
+        let end = text[start..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|n| start + n)
+            .unwrap_or(text.len());
+        let line_end = if end > start && text[end - 1] == b'\r' {
+            end - 1
+        } else {
+            end
+        };
+        if text[start..line_end].starts_with(field) && text.get(start + field.len()) == Some(&b':')
+        {
+            let mut value_start = start + field.len() + 1;
+            while value_start < line_end && matches!(text[value_start], b' ' | b'\t') {
+                value_start += 1;
+            }
+            let mut value_end = value_start;
+            while value_end < line_end && !text[value_end].is_ascii_whitespace() {
+                value_end += 1;
+            }
+            if value_start == value_end {
+                return Some(None);
+            }
+            let old = text[value_start..value_end].to_vec();
+            if old == new {
+                return None;
+            }
+            text.splice(value_start..value_end, new.iter().copied());
+            return Some(Some(old));
+        }
+        start = if end < text.len() {
+            end + 1
+        } else {
+            text.len()
+        };
+    }
+    Some(None)
 }
 
 /// Read the vehicle records from an Objects archive.
