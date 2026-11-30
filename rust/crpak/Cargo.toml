@@ -1,0 +1,8 @@
+[package]
+name = "crpak"
+version = "0.1.0"
+edition = "2021"
+description = "Shared City Racing .hdr/.pak archive index routines"
+
+[lib]
+path = "src/lib.rs"

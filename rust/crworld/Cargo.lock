@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "crpak"
+version = "0.1.0"
+
+[[package]]
 name = "crworld"
 version = "0.1.0"
+dependencies = [
+ "crpak",
+]
