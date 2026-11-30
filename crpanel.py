@@ -422,7 +422,7 @@ EXTRA = {
                "original sound: the game's two siren clips in turn, each at a random pitch like the original "
                "(about 2.5 s of siren, then a short pause). When a chase ends the siren fades out.\n\n"
                "Needs Real echoes (it is ticked for you) and the real drivetrain (crdrive.dll). New on 2026-11-28: "
-               "checked against the game's code and real DirectSound, not yet heard in the game - tell Claude how "
+               "checked against the game's code and real DirectSound, not yet heard in the game - please share how "
                "it sounds."),
     "echoes": ("Real echoes", "Engines, crashes and tyre screech echo off buildings and hills; muffled behind buildings.",
                "In the original game an engine sounded the same everywhere, and only within 50 m of you.\n\n"
@@ -666,6 +666,10 @@ EXTRA = {
             "close to that limit; running out would crash it.\n\n"
             "This flag lets it use up to 4 GB. It changes no game code. Very old games sometimes "
             "dislike it - if the game acts strange with it on, turn it off."),
+    "recorder": ("Gameplay log recorder", "Write a play log you can share for troubleshooting. F9 marks a moment.",
+                 "Records speed, gear, nearby traffic, police and racer decisions, pauses and slow frames to a text file in the game Play logs folder. Press F9 when something looks wrong to mark the moment. Share that log with the person helping you diagnose the issue; it stays on this PC until you choose to share or delete it."),
+    "rechud": ("Show latest log event", "Show the recorder most recent event below the on-screen stats.",
+               "Shows the latest event from the gameplay log while the recorder is enabled. It hides with the stats when you press G. Turn it off for clean screenshots or videos."),
 }
 # extras that start TICKED for an installed state that never knew them (racemod saves known_extras at each Apply)
 DEFAULT_ON = ("hairpins",)   # 2026-11-28 player's modal: "Own panel box, on"
@@ -693,7 +697,7 @@ TABS = (
          ("nightlock", "headlights", "hlcars", "milkyway", "darknight", "revlights", "blinkers")),)),
     ("Miscellaneous", (
         ("Everything else", ("racereset", "nodamage", "boardkeep", "boardbridge", "keeplivery", "quietexit", "laa")),
-        )),
+        ("For troubleshooting", ("recorder", "rechud")))),
     ("Real-Time", ()),   # 2026-11-28 player: things done LIVE while the game runs, no Apply (realtime.py)
 )
 
@@ -1624,6 +1628,8 @@ class Panel(tk.Tk):
                 ("Map Editor (race paths)", lambda: self.launch("mapeditor.py"),
                  "Opens the Map Editor: draw new yellow race lines on the map. Races can only drive "
                  "on yellow lines, so new lines = new race routes."),
+                ("CPU Profile (30 s)", lambda: os.startfile(os.path.join(HERE, "CPU Profile.bat")),
+                 "Measures where the game spends CPU time and saves a report in the project folder. Start the game, drive to the area you want to check, then run the profile. It does not change the game."),
                 ("Open work folder", lambda: os.startfile(HERE),
                  "Opens the folder with all the project's tools and notes."),
                 ("Open backups", lambda: os.startfile(BACKUPS),
