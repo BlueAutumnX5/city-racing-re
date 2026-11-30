@@ -1,4 +1,5 @@
 use crpak::{build_archive, latin1, load_archive, read_index};
+use crpaths::Paths;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::error::Error;
@@ -7,8 +8,6 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 const ARCHIVES: [&str; 4] = ["Objects", "Textures", "World", "SD"];
-const DEFAULT_GAME_DATA: &str = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data";
-
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     archive: String,
@@ -70,10 +69,8 @@ fn data_dir_arg(args: &[String], index: usize) -> Result<PathBuf, Box<dyn Error>
     if let Some(path) = std::env::var_os("CR_GAME_DATA") {
         return Ok(PathBuf::from(path));
     }
-    if let Some(path) = std::env::var_os("CR_GAME_DIR") {
-        return Ok(PathBuf::from(path).join("Data"));
-    }
-    Ok(PathBuf::from(DEFAULT_GAME_DATA))
+    let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Ok(Paths::resolve(work).live_data)
 }
 
 fn cmd_diag(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {

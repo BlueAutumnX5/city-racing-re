@@ -5,6 +5,7 @@ edition = "2021"
 description = "Shared City Racing .hdr/.pak archive operations"
 
 [dependencies]
+crpaths = { path = "../crpaths" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
