@@ -105,11 +105,120 @@ fn run() -> Result<(), Box<dyn Error>> {
             print_roster(&data_dir, &label)?;
         }
         "presets" => print_presets(),
+        "preview" => {
+            let preset_name = args
+                .get(1)
+                .ok_or("usage: crcar preview <preset> [--cars all|players|01,08] [data-dir]")?;
+            let (preset, fields) = PRESETS
+                .iter()
+                .find(|(name, _)| name == preset_name)
+                .ok_or_else(|| format!("unknown preset {preset_name:?}"))?;
+            let mut cars = "all".to_string();
+            let mut data_arg = None;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--cars" {
+                    i += 1;
+                    cars = args.get(i).ok_or("--cars requires a selection")?.clone();
+                } else {
+                    data_arg = Some(args[i].as_str());
+                }
+                i += 1;
+            }
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let paths = Paths::resolve(root);
+            let data_dir = data_arg.map(PathBuf::from).unwrap_or(paths.stock_data);
+            print_preview(&data_dir, preset, fields, &cars)?;
+        }
         _ => {
-            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets");
+            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [data-dir]");
         }
     }
     Ok(())
+}
+
+fn print_preview(
+    data_dir: &Path,
+    preset: &str,
+    fields: &[(&str, &str)],
+    cars: &str,
+) -> Result<(), Box<dyn Error>> {
+    let vehicles = read_roster(data_dir)?;
+    let mut rows = Vec::new();
+    for car in vehicles {
+        if !selected(&car.archive_name, cars) {
+            continue;
+        }
+        let mut changes = Vec::new();
+        for (field, value) in fields {
+            let Some(index) = TUNABLES.iter().position(|candidate| candidate == field) else {
+                continue;
+            };
+            let old = car.values[index].as_deref();
+            match old {
+                Some(old) if old != *value => {
+                    changes.push((*field, old.to_string(), value.to_string()))
+                }
+                None => changes.push((*field, "(absent)".to_string(), value.to_string())),
+                _ => {}
+            }
+        }
+        if changes.is_empty() {
+            continue;
+        }
+        let mut row = format!("  {}  ({})\n", short_name(&car.archive_name), car.model);
+        for (field, old, value) in changes {
+            let absent = old == "(absent)";
+            row.push_str(&format!(
+                "      {field:<22} {old:>8}  ->  {value}{}\n",
+                if absent {
+                    "   <-- FIELD NOT FOUND, skipped"
+                } else {
+                    ""
+                }
+            ));
+        }
+        rows.push(row);
+    }
+    if rows.is_empty() {
+        let reason = if preset == "stock" {
+            "exact restore of the original archive"
+        } else {
+            "values already match"
+        };
+        println!("preset '{preset}' on cars '{cars}': no changes ({reason})");
+    } else {
+        println!(
+            "preset '{preset}' on cars '{cars}' - {} vehicles affected\n",
+            rows.len()
+        );
+        for row in rows {
+            print!("{row}\n");
+        }
+        println!("(preview only - nothing written)");
+    }
+    Ok(())
+}
+
+fn selected(name: &str, spec: &str) -> bool {
+    if !crcar::is_vehicle(name) {
+        return false;
+    }
+    let rest = name.strip_prefix("Data/Vehicles/").unwrap_or(name);
+    let Some((number, kind)) = rest.split_once('/') else {
+        return false;
+    };
+    match spec {
+        "all" => true,
+        "players" => kind == "Main.obj",
+        _ => spec.split(',').any(|item| {
+            item.trim()
+                .parse::<u8>()
+                .ok()
+                .map(|n| format!("{n:02}") == number)
+                .unwrap_or(false)
+        }),
+    }
 }
 
 fn parse_list_args(args: &[String]) -> Result<(String, Option<&str>), Box<dyn Error>> {
