@@ -1,0 +1,12 @@
+[package]
+name = "crpaths"
+version = "0.1.0"
+edition = "2021"
+description = "Shared City Racing RE project and game path configuration"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[[bin]]
+name = "crpaths"
+path = "src/main.rs"
