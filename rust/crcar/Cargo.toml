@@ -8,6 +8,9 @@ description = "Rust vehicle data and tuning tools for City Racing RE"
 crpak = { path = "../crpak" }
 crpaths = { path = "../crpaths" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [[bin]]
 name = "crcar"
 path = "src/main.rs"

@@ -1,4 +1,4 @@
-use crcar::{build_preset, read_roster, short_name, TUNABLES};
+use crcar::{build_preset, overlay_object_layer, read_roster, short_name, TUNABLES};
 use crpaths::Paths;
 use std::env;
 use std::error::Error;
@@ -136,11 +136,172 @@ fn run() -> Result<(), Box<dyn Error>> {
             let data_dir = data_arg.map(PathBuf::from).unwrap_or(paths.stock_data);
             print_preview(&data_dir, preset, fields, &cars, emit_dir.as_deref())?;
         }
+        "apply" => {
+            let preset_name = args.get(1).ok_or("usage: crcar apply <preset> [--cars selection] [--source Data] [--target Data] [--layer objects]")?;
+            let (preset, fields) = PRESETS
+                .iter()
+                .find(|(name, _)| name == preset_name)
+                .ok_or_else(|| format!("unknown preset {preset_name:?}"))?;
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let paths = Paths::resolve(&root);
+            let mut cars = "all".to_string();
+            let mut source = paths.stock_data;
+            let mut target = paths.live_data;
+            let mut layer = root.join("mods").join("World edits").join("objects");
+            let mut i = 2;
+            while i < args.len() {
+                if i + 1 >= args.len() {
+                    return Err(format!("{} requires a value", args[i]).into());
+                }
+                match args[i].as_str() {
+                    "--cars" => cars = args[i + 1].clone(),
+                    "--source" => source = PathBuf::from(&args[i + 1]),
+                    "--target" => target = PathBuf::from(&args[i + 1]),
+                    "--layer" => layer = PathBuf::from(&args[i + 1]),
+                    option => return Err(format!("unknown option {option:?}").into()),
+                }
+                i += 2;
+            }
+            apply_preset(&source, &target, &layer, preset, fields, &cars)?;
+        }
         _ => {
-            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [--emit output-dir] [data-dir]");
+            println!("Rust City Racing Car Tuner data tools\n\nusage:\n  crcar list [live|stock] [data-dir]\n  crcar presets\n  crcar preview <preset> [--cars all|players|01,08] [--emit output-dir] [data-dir]\n  crcar apply <preset> [--cars selection] [--source Data] [--target Data] [--layer objects]");
         }
     }
     Ok(())
+}
+
+fn apply_preset(
+    source: &Path,
+    target: &Path,
+    layer: &Path,
+    preset: &str,
+    fields: &[(&str, &str)],
+    cars: &str,
+) -> Result<(), Box<dyn Error>> {
+    if game_running()? {
+        return Err("game.exe is running; close it before applying car changes".into());
+    }
+    let mut built = build_preset(source, fields, cars)?;
+    println!(
+        "preset '{preset}' on cars '{cars}' - {} field changes",
+        built.changes.len()
+    );
+    if preset == "stock" {
+        let original_hdr = std::fs::read(source.join("Objects.hdr"))?;
+        let original_pak = std::fs::read(source.join("Objects.pak"))?;
+        if built.hdr != original_hdr || built.pak != original_pak {
+            return Err(
+                "stock rebuild is not byte-identical to the source archive; refusing apply".into(),
+            );
+        }
+    }
+    overlay_object_layer(&mut built.names, &mut built.payloads, layer)?;
+    let (hdr, pak) = crpak::build_archive(&built.names, &built.payloads)?;
+    atomic_replace(&target.join("Objects.hdr"), &hdr)?;
+    atomic_replace(&target.join("Objects.pak"), &pak)?;
+    let (entries, stored) = crpak::read_index(target.join("Objects.hdr"))?;
+    let installed_pak = std::fs::read(target.join("Objects.pak"))?;
+    if stored != Some(entries.len() as u32) {
+        return Err(format!(
+            "read-back index count mismatch: {stored:?} for {} entries",
+            entries.len()
+        )
+        .into());
+    }
+    if let Some(last) = entries.last() {
+        let end = u64::from(last.off) + u64::from(last.size);
+        if end != installed_pak.len() as u64 {
+            return Err(format!(
+                "read-back payload size mismatch: index ends at {end}, file has {} bytes",
+                installed_pak.len()
+            )
+            .into());
+        }
+    }
+    let vehicles = read_roster(target)?;
+    for change in &built.changes {
+        let Some(expected) = fields
+            .iter()
+            .find(|(field, _)| *field == change.field)
+            .map(|(_, value)| *value)
+        else {
+            continue;
+        };
+        if change.old.is_none() {
+            continue;
+        }
+        let car = vehicles
+            .iter()
+            .find(|car| car.archive_name == change.archive_name)
+            .ok_or("applied vehicle missing on read-back")?;
+        let index = TUNABLES
+            .iter()
+            .position(|field| *field == change.field)
+            .ok_or("unknown tunable field")?;
+        if car.values[index].as_deref() != Some(expected) {
+            return Err(format!(
+                "read-back mismatch: {} {}",
+                change.archive_name, change.field
+            )
+            .into());
+        }
+    }
+    println!(
+        "wrote and verified Objects.hdr ({} bytes) and Objects.pak ({} bytes) in {}",
+        hdr.len(),
+        pak.len(),
+        target.display()
+    );
+    Ok(())
+}
+
+fn atomic_replace(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(".new");
+    let tmp = PathBuf::from(tmp);
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain(Some(0)).collect();
+        let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    #[cfg(not(windows))]
+    std::fs::rename(tmp, path)?;
+    Ok(())
+}
+
+fn game_running() -> Result<bool, Box<dyn Error>> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq game.exe"])
+            .creation_flags(0x08000000)
+            .output()?;
+        return Ok(String::from_utf8_lossy(&output.stdout).contains("game.exe"));
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
 }
 
 fn print_preview(

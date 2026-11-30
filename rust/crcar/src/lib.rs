@@ -39,6 +39,8 @@ pub struct FieldChange {
 #[derive(Clone, Debug)]
 pub struct BuiltPreset {
     pub changes: Vec<FieldChange>,
+    pub names: Vec<String>,
+    pub payloads: Vec<Vec<u8>>,
     pub hdr: Vec<u8>,
     pub pak: Vec<u8>,
 }
@@ -83,7 +85,61 @@ pub fn build_preset(
         }
     }
     let (hdr, pak) = build_archive(&names, &payloads)?;
-    Ok(BuiltPreset { changes, hdr, pak })
+    Ok(BuiltPreset {
+        changes,
+        names,
+        payloads,
+        hdr,
+        pak,
+    })
+}
+
+/// Overlay the World Editor's object-layer files onto a rebuilt Objects archive.
+pub fn overlay_object_layer(
+    names: &mut Vec<String>,
+    payloads: &mut Vec<Vec<u8>>,
+    layer_dir: impl AsRef<Path>,
+) -> io::Result<()> {
+    let layer_dir = layer_dir.as_ref();
+    if !layer_dir.is_dir() {
+        return Ok(());
+    }
+    let mut files: Vec<_> = std::fs::read_dir(layer_dir)?.collect::<Result<_, _>>()?;
+    files.sort_by_key(|entry| entry.file_name());
+    for entry in files {
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let name = layer_archive_name(&file);
+        let payload = xor80(&std::fs::read(entry.path())?);
+        if let Some(index) = names.iter().position(|n| n == &name) {
+            payloads[index] = payload;
+        } else {
+            names.push(name);
+            payloads.push(payload);
+        }
+    }
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_key(|&i| names[i].to_lowercase());
+    let old_names = std::mem::take(names);
+    let old_payloads = std::mem::take(payloads);
+    for i in order {
+        names.push(old_names[i].clone());
+        payloads.push(old_payloads[i].clone());
+    }
+    Ok(())
+}
+
+fn layer_archive_name(file: &str) -> String {
+    if let Some(name) = file.strip_prefix("custom__") {
+        format!("Data/Static/Custom/{name}")
+    } else if let Some(name) = file.strip_prefix("bridge__") {
+        format!("Data/Static/Bridges/Custom/{name}")
+    } else {
+        let stem = file.strip_suffix(".obj").unwrap_or(file);
+        format!("Data/Landscape/{stem}/StaticObjects.obj")
+    }
 }
 
 fn selected(name: &str, spec: &str) -> bool {
