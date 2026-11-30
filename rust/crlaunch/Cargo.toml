@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Windowless launchers for the City Racing RE tools (no console window is ever opened)"
 
+[dependencies]
+crpaths = { path = "../crpaths" }
+
 [[bin]]
 name = "panel_launch"
 path = "src/bin/panel_launch.rs"

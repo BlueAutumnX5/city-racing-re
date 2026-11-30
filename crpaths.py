@@ -22,6 +22,7 @@ LOCAL_INI = os.path.join(WORK, "local.ini")
 
 GAME_DIR_NAME = "City Racing RE"
 DEFAULT_GAME_DIR = r"C:\Program Files (x86)\GameTop.com" + "\\" + GAME_DIR_NAME
+DEFAULT_EDITOR_DIR = r"D:\Projects Overflow\City Racing Editor"
 STOCK_NAME = "2026-09-20_original-native"                # the untouched install, see docs/MANIFEST-sha256_2026-09-20.txt
 
 _ini = configparser.ConfigParser()
@@ -85,6 +86,7 @@ def _find_game():
     return None
 
 
+EDITOR_DIR = _setting("editor", "CR_EDITOR_DIR", None, DEFAULT_EDITOR_DIR)
 GAME_DIR = _setting("game", "CR_GAME_DIR", _find_game, DEFAULT_GAME_DIR)
 GAME_EXE = os.path.join(GAME_DIR, "game.exe")
 LIVE_DATA = os.path.join(GAME_DIR, "Data")
@@ -117,7 +119,7 @@ def backups(*parts):
 
 
 if __name__ == "__main__":
-    for key, val in (("game", GAME_DIR), ("backups", BACKUPS), ("music", MUSIC)):
+    for key, val in (("editor", EDITOR_DIR), ("game", GAME_DIR), ("backups", BACKUPS), ("music", MUSIC)):
         print(f"{key:8s} {val}   [{SOURCE[key]}]")
     print(f"{'work':8s} {WORK}")
     print(f"game.exe {'found' if os.path.isfile(GAME_EXE) else 'MISSING'}; "

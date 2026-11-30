@@ -5,6 +5,11 @@ use std::path::{Path, PathBuf};
 fn main() {
     let paths = Paths::resolve(project_root());
     println!(
+        "editor   {}   [{}]",
+        paths.editor_dir.path.display(),
+        paths.editor_dir.source
+    );
+    println!(
         "game     {}   [{}]",
         paths.game_dir.path.display(),
         paths.game_dir.source

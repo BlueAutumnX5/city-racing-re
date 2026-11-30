@@ -39,6 +39,7 @@ If the installed game is already modded, setup can't take the pristine copy from
 | `RE Control Panel.bat` | Every extra with its settings, the chaos switch, and Apply |
 | `Race Chaos.bat` | The same as the panel, from the command line (`racemod.py`) |
 | `Car Tuner.bat` / `Map Editor.bat` | Edit the car stats in `Objects.pak` / the roads and routes in `World.pak` |
+| `World Editor.bat` | Launch the separate World Editor through the Rust path-aware launcher (`CR_EDITOR_DIR` or `local.ini`) |
 | `Car Tuner Rust.bat` | Build and run the Rust Car Tuner UI (development build; the Python launcher remains available during migration) |
 | `Night Mode (live).bat`, `Headlight Sliders (live).bat` | Live tweaks in memory while the game runs |
 | `CPU Profile.bat`, `Stutter Profiler.bat` | Read-only performance profiling; the stutter workflow uses the Rust report summarizer when Cargo can build it and keeps its Python fallback |
@@ -65,9 +66,9 @@ written, so it isn't built.
 
 ## Paths
 
-`crpaths.py` resolves each machine-specific path, checking these in order: environment variable
-(`CR_GAME_DIR`, `CR_BACKUPS`, `CR_MUSIC`), `local.ini`, auto-detect, default. Run `python crpaths.py` to see
-what it found.
+`crpaths.py` and the Rust `crpaths` library resolve machine-specific paths from environment variables
+(`CR_EDITOR_DIR`, `CR_GAME_DIR`, `CR_BACKUPS`, `CR_MUSIC`), then `local.ini`, auto-detection where available,
+and defaults. Set `editor` in `local.ini` to point the Rust World Editor launcher at its separate editor folder.
 
 ## Layout
 

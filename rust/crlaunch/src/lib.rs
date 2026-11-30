@@ -6,7 +6,12 @@ use std::process::Command;
 
 #[link(name = "user32")]
 extern "system" {
-    fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    fn MessageBoxW(
+        hwnd: *mut core::ffi::c_void,
+        text: *const u16,
+        caption: *const u16,
+        kind: u32,
+    ) -> i32;
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -22,7 +27,10 @@ pub fn fail(what: &str, why: &str) -> ! {
 
 /// the folder this exe sits in
 pub fn here() -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| ".".into())
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| ".".into())
 }
 
 /// start `exe args` in `dir` and return without waiting
@@ -39,7 +47,9 @@ pub fn start(what: &str, exe: &Path, args: &[&Path], dir: &Path) {
 
 /// pythonw.exe of the Python 3.14 install (bare `python` on this PC is the Microsoft Store stub)
 pub fn pythonw() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     base.join(r"Programs\Python\Python314\pythonw.exe")
 }
 

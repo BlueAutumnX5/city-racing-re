@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 pub const GAME_DIR_NAME: &str = "City Racing RE";
 pub const STOCK_NAME: &str = "2026-09-20_original-native";
 pub const DEFAULT_GAME_DIR: &str = r"C:\Program Files (x86)\GameTop.com\City Racing RE";
+pub const DEFAULT_EDITOR_DIR: &str = r"D:\Projects Overflow\City Racing Editor";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Setting {
@@ -24,6 +25,7 @@ pub struct Paths {
     pub retools: PathBuf,
     pub local: PathBuf,
     pub local_ini: PathBuf,
+    pub editor_dir: Setting,
     pub game_dir: Setting,
     pub backups: Setting,
     pub music: Setting,
@@ -43,6 +45,13 @@ impl Paths {
         let local = work.join("local");
         let local_ini = work.join("local.ini");
         let ini = read_paths_ini(&local_ini);
+        let editor_dir = setting(
+            "editor",
+            "CR_EDITOR_DIR",
+            &ini,
+            || None,
+            PathBuf::from(DEFAULT_EDITOR_DIR),
+        );
         let game_dir = setting(
             "game",
             "CR_GAME_DIR",
@@ -66,6 +75,7 @@ impl Paths {
             retools: work.join("re-tools"),
             local: local.clone(),
             local_ini,
+            editor_dir,
             game_exe: game_dir_path.join("game.exe"),
             live_data: game_dir_path.join("Data"),
             gametop: game_dir_path
@@ -158,7 +168,7 @@ fn read_paths_ini(path: &Path) -> HashMap<String, String> {
         }
         if let Some((key, value)) = line.split_once('=') {
             let key = key.trim().to_ascii_lowercase();
-            if matches!(key.as_str(), "game" | "backups" | "music") {
+            if matches!(key.as_str(), "editor" | "game" | "backups" | "music") {
                 result.insert(key, value.trim().to_string());
             }
         }

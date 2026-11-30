@@ -4,5 +4,10 @@
 fn main() {
     let here = crlaunch::here();
     let script = here.join("crpanel.py");
-    crlaunch::start("RE Control Panel", &crlaunch::pythonw(), &[script.as_path()], &here);
+    crlaunch::start(
+        "RE Control Panel",
+        &crlaunch::pythonw(),
+        &[script.as_path()],
+        &here,
+    );
 }
