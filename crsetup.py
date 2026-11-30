@@ -200,6 +200,15 @@ def step_write_access():
 
 def step_unpack():
     """extracted\\<archive>\\files\\... from the PRISTINE archives (dial_faces, newaudio, many probes read it)."""
+    configured = os.environ.get("CR_SETUP_EXE")
+    exe_name = "crsetup.exe" if os.name == "nt" else "crsetup"
+    candidates = [configured] if configured else []
+    candidates.extend(os.path.join(HERE, "rust", "crsetup", "target", profile, exe_name)
+                     for profile in ("release", "debug"))
+    for exe in candidates:
+        if exe and os.path.isfile(exe):
+            return subprocess.run([exe, "unpack"], cwd=HERE).returncode == 0
+
     print("== Unpacked archives (extracted\\)")
     for arc in crpak.ARCHIVES:
         out = os.path.join(HERE, "extracted", arc)

@@ -1,3 +1,4 @@
+use crpak::{latin1, load_archive};
 use crpaths::Paths;
 use sha2::{Digest, Sha256};
 use std::env;
@@ -54,11 +55,68 @@ fn run() -> Result<(), Box<dyn Error>> {
         "verify-stock" => verify_command(&paths.stock_dir, &root),
         "backup" => backup(&paths, &root),
         "baseline" => create_racemod_baseline(&paths),
+        "unpack" => unpack_archives(&paths, &root),
         _ => {
-            println!("City Racing Rust setup\n\nusage:\n  crsetup paths\n  crsetup verify-live\n  crsetup verify-stock\n  crsetup backup\n  crsetup baseline");
+            println!("City Racing Rust setup\n\nusage:\n  crsetup paths\n  crsetup verify-live\n  crsetup verify-stock\n  crsetup backup\n  crsetup baseline\n  crsetup unpack");
             Ok(())
         }
     }
+}
+
+fn unpack_archives(paths: &Paths, project: &Path) -> Result<(), Box<dyn Error>> {
+    println!("== Unpacked archives (extracted\\)");
+    for archive in ARCHIVES {
+        let outdir = project.join("extracted").join(archive);
+        if outdir.join("_index.json").is_file() {
+            println!("  {archive:9} already there");
+            continue;
+        }
+
+        let (entries, _, payloads, _) = load_archive(&paths.stock_data, archive)?;
+        let mut names = Vec::with_capacity(entries.len());
+        for (entry, payload) in entries.iter().zip(&payloads) {
+            let name = latin1(&entry.name);
+            let relative = safe_archive_path(&name)?;
+            let destination = outdir.join("files").join(relative);
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(destination, payload)?;
+            names.push(name);
+        }
+
+        std::fs::create_dir_all(&outdir)?;
+        let index = serde_json::json!({ "archive": archive, "names": names });
+        std::fs::write(
+            outdir.join("_index.json"),
+            serde_json::to_vec_pretty(&index)?,
+        )?;
+        println!("  {archive:9} {} files", entries.len());
+    }
+    Ok(())
+}
+
+fn safe_archive_path(name: &str) -> io::Result<PathBuf> {
+    let portable = name.replace('\\', "/");
+    let path = Path::new(&portable);
+    if path.as_os_str().is_empty()
+        || path.is_absolute()
+        || portable.contains(':')
+        || path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("unsafe archive path {name:?}"),
+        ));
+    }
+    Ok(path.to_path_buf())
 }
 
 fn project_root() -> PathBuf {
