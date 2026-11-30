@@ -41,7 +41,8 @@ If the installed game is already modded, setup can't take the pristine copy from
 | `Car Tuner.bat` / `Map Editor.bat` | Edit the car stats in `Objects.pak` / the roads and routes in `World.pak` |
 | `Car Tuner Rust.bat` | Build and run the Rust Car Tuner UI (development build; the Python launcher remains available during migration) |
 | `Night Mode (live).bat`, `Headlight Sliders (live).bat` | Live tweaks in memory while the game runs |
-| `CPU Profile.bat`, `Stutter Profiler.bat` | Read-only performance profiling |
+| `CPU Profile.bat`, `Stutter Profiler.bat` | Read-only performance profiling; the stutter workflow uses the Rust report summarizer when Cargo can build it and keeps its Python fallback |
+| `Stutter Summary Rust.bat` | Summarize an existing `perflog.csv` with the Rust diagnostics CLI |
 | `build.bat` | Rebuilds `crdrive.dll` with Rust and refreshes `bin\crdrive.dll` |
 
 ## Building crdrive.dll

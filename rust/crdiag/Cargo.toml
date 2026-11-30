@@ -1,0 +1,12 @@
+[package]
+name = "crdiag"
+version = "0.1.0"
+edition = "2021"
+description = "Rust diagnostics and profiler report tools for City Racing RE"
+
+[dependencies]
+csv = "1.4"
+
+[[bin]]
+name = "crdiag"
+path = "src/main.rs"

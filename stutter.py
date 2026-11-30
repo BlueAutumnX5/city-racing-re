@@ -26,6 +26,22 @@ PWSH = shutil.which("pwsh") or shutil.which("powershell") or r"C:\Program Files\
 
 
 def summary(path):
+    """Use the Rust CSV analyzer when built; retain Python as the working fallback."""
+    configured = os.environ.get("CR_DIAG_EXE")
+    exe_name = "crdiag.exe" if os.name == "nt" else "crdiag"
+    candidates = [configured] if configured else []
+    candidates.extend(os.path.join(HERE, "rust", "crdiag", "target", profile, exe_name)
+                     for profile in ("release", "debug"))
+    for exe in candidates:
+        if not exe or not os.path.isfile(exe):
+            continue
+        result = subprocess.run([exe, "stutter-summary", path], capture_output=True, text=True)
+        if result.returncode == 0:
+            return result.stdout.rstrip("\r\n")
+    return _summary_python(path)
+
+
+def _summary_python(path):
     rows = []
     for r in csv.DictReader(open(path)):
         try:
