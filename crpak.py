@@ -13,14 +13,13 @@ Payloads of .obj files (Objects.pak) are themselves XOR 0x80; everything else is
 (DDS/JPEG/WAV/mesh). Filenames in the index are always XOR 0x80.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import hashlib
 import json
 import os
 import struct
 import sys
 
-GAME_DATA = crpaths.LIVE_DATA
+GAME_DATA = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data"
 ARCHIVES = ("Objects", "Textures", "World", "SD")
 
 

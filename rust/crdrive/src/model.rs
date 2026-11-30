@@ -24,8 +24,12 @@ pub struct Model {
     /// the set so top gear (or the gear below the overdrive) meets the stock top speed at TOP_AT
     pub gt: [f32; 6],
     pub shift_time: f32,
-    /// fraction of the drive force kept while a shift happens (0 = clutch in, autos keep some)
+    /// fraction of the drive force kept while a shift happens (0 = clutch in). Automatics: the dip under the new
+    /// gear's pull at the end of the torque phase (2026-11-13 two-phase shifts)
     pub shift_floor: f32,
+    /// automatics: the inertia phase's push over the new gear's pull (the flywheel's spin given back; 1 = an
+    /// engine with torque management, none)
+    pub shift_bump: f32,
     /// torque converter: torque ratio at stall and the stall revs (autos only)
     pub tr0: f32,
     pub stall: f32,
@@ -68,6 +72,9 @@ pub struct Model {
     pub inertia: f32,
     /// rev warning buzzer from these revs (0 = none): the rotary Alpha, like the real rotary sports cars
     pub buzz_at: f32,
+    /// automatics: the lockup clutch stays closed OFF the gas from this gear up, above drive::COAST_LOCK_KMH
+    /// (a modern box's decel fuel cut); 0 = it opens (the converter slips on overrun)
+    pub coast_lock: u8,
 }
 
 /// how a car's engine stops at the redline (player 2026-11-02, options modal)
@@ -86,19 +93,21 @@ pub enum Limiter {
 #[allow(clippy::too_many_arguments)] // one argument per column of the spec table
 const fn manual(name: &'static str, gears: usize, gt: [f32; 6], tc_peak: f32, k_lo: f32, k_hi: f32, eb: f32,
                 pitch_top: f32) -> Model {
-    Model { name, kind: Kind::Manual, gears, gt, shift_time: 0.25, shift_floor: 0.0, tr0: 1.0, stall: 0.0,
+    Model { name, kind: Kind::Manual, gears, gt, shift_time: 0.25, shift_floor: 0.0, shift_bump: 1.0, tr0: 1.0,
+            stall: 0.0,
             up_full: 0.0, up_light: 0.0, idle: 0.15, tc_peak, k_lo, k_hi, eb, pitch_top, slip: 0.40,
             od: 0, kick: 0.0, rev_up: 0.8, rev_fall: 1.0, limiter: Limiter::Hard, lim_depth: 0.04, lim_hold: 0.02,
-            float_at: 1.06, float_w: 0.10, safe_over: 0.05, inertia: 0.28, buzz_at: 0.0 }
+            float_at: 1.06, float_w: 0.10, safe_over: 0.05, inertia: 0.28, buzz_at: 0.0, coast_lock: 0 }
 }
 
 #[allow(clippy::too_many_arguments)]
 const fn auto(name: &'static str, gears: usize, gt: [f32; 6], shift_time: f32, shift_floor: f32, tr0: f32,
               stall: f32, up_full: f32, tc_peak: f32, k_lo: f32, k_hi: f32, pitch_top: f32) -> Model {
-    Model { name, kind: Kind::Auto, gears, gt, shift_time, shift_floor, tr0, stall, up_full, up_light: 0.45,
+    Model { name, kind: Kind::Auto, gears, gt, shift_time, shift_floor, shift_bump: 1.0, tr0, stall, up_full,
+            up_light: 0.45,
             idle: 0.15, tc_peak, k_lo, k_hi, eb: 0.16, pitch_top, slip: 0.0, od: 0,
             kick: 0.5, rev_up: 1.2, rev_fall: 0.8, limiter: Limiter::FuelCut, lim_depth: 0.06, lim_hold: 0.04,
-            float_at: 1.06, float_w: 0.10, safe_over: 0.05, inertia: 0.30, buzz_at: 0.0 }
+            float_at: 1.06, float_w: 0.10, safe_over: 0.05, inertia: 0.30, buzz_at: 0.0, coast_lock: 0 }
 }
 
 /// index = the "0X" of Data/Vehicles/0X (police cars use their model's entry); 0 = unknown car
@@ -107,15 +116,19 @@ pub static MODELS: [Model; 9] = [
     // 01 Galant S500 - "looks like a Crown Victoria": 4-speed automatic, 4th = overdrive, torquey V8
     //    (3rd -> 4th x1.43 like the real Crown Vic 4-speed: 3rd 1.00, 4th 0.70; player 2026-11-01)
     //    Limiter (player 2026-11-02): fuel cut, deep and slow; a heavy V8 flywheel
-    Model { od: 1, rev_up: 1.1, rev_fall: 0.8, inertia: 0.32,
-            ..auto("Galant S500", 4, [0.40, 0.70, 1.05, 1.50, 0.0, 0.0], 0.45, 0.30, 2.0, 0.40, 0.84, 0.45, 1.2,
+    //    Shifts (2026-11-13, realistic two-phase): 0.60 s, dip 0.80, a small push 1.05 (mild spark retard)
+    Model { od: 1, rev_up: 1.1, rev_fall: 0.8, inertia: 0.32, shift_bump: 1.05,
+            ..auto("Galant S500", 4, [0.40, 0.70, 1.05, 1.50, 0.0, 0.0], 0.60, 0.80, 2.0, 0.40, 0.84, 0.45, 1.2,
                    0.8, 1.0) },
     // 02 Clio NSX - hatchback: 5-speed manual, small revvy 4-cylinder; hard cut
     Model { rev_up: 0.75, ..manual("Clio NSX", 5, [0.33, 0.55, 0.80, 1.10, 1.50, 0.0], 0.66, 1.5, 0.6, 0.16, 1.25) },
     // 03 Rover H1200 - SUV: 6-speed quick-shift automatic, low-down pull, 6th = overdrive (player 2026-11-01)
     //    Limiter: SOFT (electronic, the power fades in; player 2026-11-02)
-    Model { od: 1, kick: 0.2, rev_up: 1.3, limiter: Limiter::Soft, lim_depth: 0.03,
-            ..auto("Rover H1200", 6, [0.28, 0.45, 0.65, 0.88, 1.15, 1.50], 0.18, 0.50, 1.8, 0.42, 0.86, 0.45, 1.1, 0.8,
+    //    Lockup (player 2026-11-14 modal): stays CLOSED off the gas from 3rd up, above 40 km/h (decel fuel cut, ZF-6HP-like)
+    Model { od: 1, kick: 0.2, rev_up: 1.3, limiter: Limiter::Soft, lim_depth: 0.03, coast_lock: 3,
+            // shifts (2026-11-13): 0.30 s, dip 0.85, no push - a quick ZF-6HP-like box with ECU torque cut (0.18 s was
+            // the maker's best case, not a floored upshift)
+            ..auto("Rover H1200", 6, [0.28, 0.45, 0.65, 0.88, 1.15, 1.50], 0.30, 0.85, 1.8, 0.42, 0.86, 0.45, 1.1, 0.8,
                    1.0) },
     // 04 Cosmo R200 - sports car: 6-speed close-ratio manual; hard cut
     Model { rev_up: 0.65, rev_fall: 1.05,
@@ -128,7 +141,10 @@ pub static MODELS: [Model; 9] = [
     //    the slowest-revving, heaviest flywheel of all
     Model { kick: 0.8, rev_up: 1.5, rev_fall: 0.55, limiter: Limiter::None, float_at: 1.02, float_w: 0.13,
             safe_over: 0.06, inertia: 0.35,
-            ..auto("Thunder-1960", 3, [0.45, 0.85, 1.50, 0.0, 0.0, 0.0], 0.55, 0.35, 2.2, 0.38, 0.80, 0.40,
+            // shifts (2026-11-13): a lazy 1960 hydraulic box, 0.90 s, dip 0.75, and the push of a heavy flywheel
+            // with no torque management (1.15)
+            shift_bump: 1.15,
+            ..auto("Thunder-1960", 3, [0.45, 0.85, 1.50, 0.0, 0.0, 0.0], 0.90, 0.75, 2.2, 0.38, 0.80, 0.40,
                    1.2, 0.9, 0.9) },
     // 06 Accord Z8 - kei van: 5-speed manual, tiny revvy engine; hard cut, quick and buzzy
     Model { rev_up: 0.6, rev_fall: 1.1, lim_depth: 0.035, lim_hold: 0.015, inertia: 0.25,

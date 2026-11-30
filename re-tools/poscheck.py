@@ -1,9 +1,8 @@
 """Every read of a car's race position [car+0xc80], with the next 8 instructions, flagging any
 that index a table with it (a position-indexed table sized for 8 racers would break at 12)."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

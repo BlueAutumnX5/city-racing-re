@@ -1,9 +1,8 @@
 """Exact bytes for the racers / racerfree patches, from the PRISTINE baseline: the hook site,
 the racer-formula immediate, the traffic-count displacement, and for each of the 19 racer-list
 instructions the address and old value of its 4-byte displacement."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 b = open(racemod.BACKUP, "rb").read()

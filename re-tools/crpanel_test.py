@@ -1,8 +1,7 @@
 """Drive crpanel.Panel for real (no Apply): screenshots of both tabs, ghost text, sliders, limits,
 tooltips, and a Preview (dry run) that must say IDENTICAL for the saved settings."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import ctypes, ctypes.wintypes as wt, os, struct, sys, time, zlib
-WORK = crpaths.WORK
+WORK = r"D:\Projects Overflow\City Racing Work"
 OUT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WORK)
 import crpanel
@@ -50,6 +49,11 @@ def pump(sec):
         time.sleep(0.02)
 
 
+def racemod_extras():
+    import racemod
+    return set(racemod.EXTRAS)
+
+
 def shot(name):
     pump(0.6)
     app.lift(); app.attributes("-topmost", True); pump(0.3)
@@ -65,8 +69,10 @@ def check(label, cond, extra=""):
 
 
 app = crpanel.Panel()
-app.geometry("+20+20")
-pump(1.5)
+pump(1.5)                     # 2026-11-28: the panel fills the work area itself (no +20+20 any more)
+SIZE0 = (app.winfo_width(), app.winfo_height())
+_wa, (_vis, _o) = app._work_area(), app._frame_rects()
+check("the window fills the screen above the taskbar exactly", _vis == _wa, (_vis, _wa))
 nb = [w for w in app.winfo_children() if isinstance(w, ttk.Notebook)][0]
 shot("panel_settings.png")
 
@@ -94,7 +100,7 @@ app.v_fov.scale.set(120); pump(0.2)
 check("width 120 pulls the height 100 down into range (85.8)", abs(app.v_vfov.value() - 85.8) < 1e-9, app.v_vfov.value())
 app.v_vfov.var.set(""); app.v_vfov._focus_out(None)
 check("empty height box shows the default clamped to the range", app.v_vfov.value() == 85.8 and app.v_vfov.ghost)
-check("the panel notices unapplied changes", "changed" in app.dirty_lbl.cget("text"), app.dirty_lbl.cget("text"))
+check("the panel notices unapplied changes", "changed" in app.dirty_lbl.cget("text").lower(), app.dirty_lbl.cget("text"))
 cfg = app.config()
 check("config: hz 123, panini 120/85.8, race + extras present",
       cfg["fixedstep_hz"] == 123 and cfg["panini"]["fov"] == 120 and cfg["panini"]["vfov"] == 85.8
@@ -150,10 +156,22 @@ app.load_saved(); pump(0.2)
 # Stage 2 tab (2026-10-04): every new extra has a row, valued ones a slider + box
 nb.select(1)
 shot("panel_stage2.png")
-s2 = list(crpanel.STAGE2)
-check("Stage 2 tab lists " + ", ".join(s2), all(n in app.check and n in app.inst for n in s2))
-check("valued Stage 2 extras have sliders: gravity, police sight, evade distance, police count, Milky Way, billboard keep, race reset",
-      set(app.v_extra) == {"gravity", "policeeyes", "evade", "morepolice", "milkyway", "boardkeep", "racereset"})
+# 2026-11-14: the Stage 2 tab became the themed TABS (panel tidy 2026-11-12): every extra a tab box names has a row
+s2 = [n for _, boxes in crpanel.TABS for _, names in boxes for n in names if n in racemod_extras()]
+check(f"every extra in the themed tabs has a row ({len(s2)})", all(n in app.check and n in app.inst for n in s2))
+# 2026-11-05: every VALUE_ROWS entry gets its slider - under its own extra's row, or a SUB_ROWS one (the pool sizes)
+want_sliders = {n for n in crpanel.VALUE_ROWS if n in app.check} | {n for v in crpanel.SUB_ROWS.values() for n in v}
+# 2026-11-28: the distance sliders have their own boxes (Screen: View distance; The World: Solid around you)
+want_sliders |= {"viewdist", "physstatic", "physcars", "physlamps"}
+check(f"every valued extra has its slider ({len(want_sliders)}: incl. tyre-mark strips + blood splats under Marks stay)",
+      set(app.v_extra) == want_sliders and {"tmpool", "blpool"} <= set(app.v_extra), sorted(set(app.v_extra) ^ want_sliders))
+tp = app.v_extra["tmpool"]
+tp.var.set("1000"); tp._typed(None)
+red_1000 = not tp.valid() and tp.entry.cget("bg") == crpanel.BAD_BG
+tp.var.set("1024"); tp._typed(None)
+check("tyre-mark strips: 1000 (not a step of 64) is red and invalid, 1024 is fine",
+      red_1000 and tp.valid() and tp.entry.cget("bg") == crpanel.OK_BG)
+tp.var.set(""); tp._focus_out(None)
 g = app.v_extra["gravity"]
 import racemod
 SAVED = racemod.load_state()
@@ -166,15 +184,23 @@ check("police count 30 (above 20) is red and invalid", not mp.valid() and mp.ent
 mp.var.set(""); mp._focus_out(None)
 check("empty police count = ghost default 8", mp.ghost and mp.value() == 8.0)
 s2_all = [n for n in s2 if n != "policefix"]       # policefix and smartpolice exclude each other
+# ... and an extra replaced by a newer ticked one (manual/manpower -> drivetrain) is unticked by the panel
+s2_all = [n for n in s2_all if not any(n in olds and new in s2_all for new, olds in racemod.SUPERSEDES.items())]
 for n in s2:
     app.check[n].set(n in s2_all)
 g.var.set("3.71"); g._typed(None)
 app._changed(); pump(0.2)
 d = app.dirty_lbl.cget("text")
+# 2026-11-28: the full "Changed:" list sits where the Log was (1 / 2 / 3 per row); the window must not change size
+check("the Changed list never resizes the window (and lists everything, 3 per row)",
+      (app.winfo_width(), app.winfo_height()) == SIZE0 and d.startswith("Changed:\n1. ")
+      and all(ln.count("\t") <= 2 for ln in d.splitlines()), (SIZE0, app.winfo_width(), app.winfo_height()))
 # 2026-10-04: once the player runs EVERY Stage 2 extra, "all on" changes no extra - only gravity
 extras_differ = {n for n in s2 if n in SAVED.get("extras", [])} != set(s2_all)
 check("the panel notices the Stage 2 changes" + ("" if extras_differ else " (gravity only: every extra is already on)"),
-      ("extras" in d) == extras_differ and "gravity" in d, d)
+      # since the 11-12 tidy the line names the changed ROWS ("Fixed physics rate on, ... and 3 more rows"), not "extras"
+      any(crpanel.EXTRA.get(n, (n,))[0] in d for n in s2 if (n in s2_all) != (n in SAVED.get("extras", [])))
+      == extras_differ and "gravity" in d, d)
 cfg = app.config(dry=True)
 check(f"config carries gravity 3.71, sight {saved_see:g}, count 8 and all Stage 2 extras",
       cfg["gravity_ms2"] == 3.71 and cfg["police_see_m"] == saved_see and cfg["police_max"] == 8

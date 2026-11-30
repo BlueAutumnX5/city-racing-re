@@ -3,7 +3,7 @@
 # until $MaxSessions sessions are done or the window closes. Each CSV row also records
 # which extras were on at that moment, so "before view" and "after view" separate cleanly.
 param([double]$Hours = 12, [int]$MaxSessions = 4)
-$state = Join-Path (Split-Path -Parent $PSScriptRoot) "racemod_state.json"
+$state = "D:\Projects Overflow\City Racing Work\racemod_state.json"
 $deadline = (Get-Date).AddHours($Hours)
 for ($s = 1; $s -le $MaxSessions; $s++) {
     $p = $null

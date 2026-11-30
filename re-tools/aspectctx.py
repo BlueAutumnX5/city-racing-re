@@ -1,7 +1,6 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
-data = open(crpaths.STOCK_EXE, "rb").read()
+data = open(r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\game.exe", "rb").read()
 base_raw = 0x400; base_va = 0x401000   # .text
 md = Cs(CS_ARCH_X86, CS_MODE_32)
 for hit in (0x004018fb, 0x00425700, 0x00440896, 0x004495bf, 0x00449718):

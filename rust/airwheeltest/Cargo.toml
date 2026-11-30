@@ -1,0 +1,8 @@
+[package]
+name = "airwheeltest"
+version = "0.1.0"
+edition = "2021"
+description = "crdrive.dll cr_wheel_air against a removed car (the race crash of 2026-11-07) on the REAL 32-bit DLL"
+
+[profile.release]
+opt-level = 1

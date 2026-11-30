@@ -1,7 +1,6 @@
 """Phase 1a: where does each [Video] setting go, and what range is it clamped to?"""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 from crdis import *
 
 KEYS = ["Mode", "Distance", "Details", "Traffic", "Shadows", "Glow", "Blur", "Water", "Reflect"]

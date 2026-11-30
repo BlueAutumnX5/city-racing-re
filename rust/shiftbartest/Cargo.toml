@@ -1,0 +1,8 @@
+[package]
+name = "shiftbartest"
+version = "0.1.0"
+edition = "2021"
+description = "crdrive.dll's shift-light bar on real 32-bit Direct3D 9 (Milestone 3 #13 QA harness)"
+
+[profile.release]
+opt-level = 1

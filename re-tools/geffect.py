@@ -1,5 +1,4 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
-import sys,re; sys.path.insert(0, crpaths.RETOOLS); from crdis import data, va2raw, md; import xmap; m=xmap.load(); S=m['strings']; pend=None
+import sys,re; sys.path.insert(0, r'D:\Projects Overflow\City Racing Work\re-tools'); from crdis import data, va2raw, md; import xmap; m=xmap.load(); S=m['strings']; pend=None
 for ins in md.disasm(data[va2raw(0x456480):va2raw(0x456600)], 0x456480):
     t=ins.mnemonic+' '+ins.op_str; mm=re.search(r'push (0x[0-9a-f]+)', t)
     if mm and int(mm.group(1),16) in S: pend=S[int(mm.group(1),16)]

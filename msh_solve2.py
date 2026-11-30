@@ -12,7 +12,6 @@ Model:   size == 192 + G + nslots*H + sumB*S + sumC*I
 Search the small space and report which combination explains the most files.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -21,7 +20,8 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = crpaths.STOCK_DATA
+STOCK = (r"D:\Projects Overflow\City Racing RE backups"
+         r"\2026-09-20_original-native\Data")
 
 
 def meshes():

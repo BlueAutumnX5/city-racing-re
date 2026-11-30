@@ -7,7 +7,6 @@ a collision box, with slot 0 holding 8 - exactly a box's corners. So the second 
 very likely a per-slot vertex count.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import sys
@@ -16,7 +15,8 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = crpaths.STOCK_DATA
+STOCK = (r"D:\Projects Overflow\City Racing RE backups"
+         r"\2026-09-20_original-native\Data")
 STRIDE, FOOTER = 44, 40
 
 

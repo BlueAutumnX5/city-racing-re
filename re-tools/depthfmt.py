@@ -1,9 +1,8 @@
 """Find the depth-buffer format the game asks D3D9 for.
 D3DPRESENT_PARAMETERS: +0x24 EnableAutoDepthStencil, +0x28 AutoDepthStencilFormat.
 Formats: D16=80(0x50) D24X8=77(0x4d) D24S8=75(0x4b) D32=71(0x47) D15S1=73 D24X4S4=79."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import xmap
 m = xmap.load(); S = m["starts"]
 fn = lambda a: S[bisect.bisect_right(S, a) - 1]

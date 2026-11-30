@@ -1,5 +1,4 @@
 """Tabulate the physical parameters of every vehicle in City Racing."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import re
 import sys
@@ -8,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
 # read stock data from the VERIFIED BACKUP, never from the live install
-STOCK_DATA = crpaths.STOCK_DATA
+STOCK_DATA = r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\Data"
 
 FIELDS = [
     "Vehicle model", "Base Health", "Base Weight (kg)", "Base Engine Force",

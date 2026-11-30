@@ -1,9 +1,8 @@
 """Find every indirect call at IDirect3DDevice9 vtable offsets of interest, with the function it is in
 and whether the receiver was loaded from the device global [0x025a1824] within the preceding 16 insns."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
-data = open(crpaths.STOCK_EXE, "rb").read()
+data = open(r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\game.exe", "rb").read()
 md = Cs(CS_ARCH_X86, CS_MODE_32); md.detail = False
 R = lambda va: va - 0x401000 + 0x400
 TEXT_END = 0x401000 + 0x166400  # generous; stops at bad decode anyway

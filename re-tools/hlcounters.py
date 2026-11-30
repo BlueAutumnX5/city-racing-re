@@ -1,14 +1,13 @@
 """READ-ONLY: sample the installed racemod headlights' own counters in the running game (5 x 1 s).
 Shows whether each cave runs and how much it draws: land parts, buildings, car bodies, lamp posts/decor,
 trees+rocks. Usage: hlcounters.py [samples]"""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import ctypes
 import struct
 import subprocess
 import sys
 import time
 
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod                     # noqa: E402
 import headlights as hl            # noqa: E402
 

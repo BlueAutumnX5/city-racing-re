@@ -1,8 +1,7 @@
 """One-off edit (2026-10-04 morning): dark mode for crpanel.py (player: "can you make the Control
 Panel a Dark Mode?"). A 'Dark mode' switch at the top, remembered in crpanel_prefs.json, first
 launch follows the Windows app theme."""
-import crpaths
-p = crpaths.work(r"crpanel.py")
+p = r"D:\Projects Overflow\City Racing Work\crpanel.py"
 raw = open(p, "rb").read()
 crlf = b"\r\n" in raw
 t = raw.decode("utf-8").replace("\r\n", "\n")

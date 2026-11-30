@@ -1,10 +1,9 @@
 """Cross-reference the 'Traffic' ini key and TrafficDensityMap.dat string in game.exe,
 to find the code that decides how much traffic exists."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re
 import struct
 
-EXE = crpaths.GAME_EXE
+EXE = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
 d = open(EXE, "rb").read()
 IMAGEBASE = 0x400000
 SECS = [(".text", 0x1000, 0x16622b, 0x400, 0x166400),

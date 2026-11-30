@@ -1,5 +1,4 @@
 """Visualise TrafficDensityMap.dat so we know what the byte values mean before scaling them."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import collections
 import os
 import sys
@@ -7,7 +6,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = crpaths.STOCK_DATA
+STOCK = (r"D:\Projects Overflow\City Racing RE backups"
+         r"\2026-09-20_original-native\Data")
 SIDE = 200
 
 

@@ -1,7 +1,6 @@
 """Which walk cap keeps level 3's route inside 2048, with margin? Measured, not assumed."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import io, sys, contextlib, random, struct
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod, racesim
 
 random.seed(11)

@@ -1,6 +1,5 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod, trafficsim
 
 if __name__ == "__main__":

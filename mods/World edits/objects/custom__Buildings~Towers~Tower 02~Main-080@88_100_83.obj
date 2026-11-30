@@ -1,0 +1,27 @@
+///////////////////////////////////////////////////////////
+// Description object                                    //
+///////////////////////////////////////////////////////////
+Object class:                   GCLASS_STATIC
+Object type:                    GTYPE_BUILDING
+//-------------------------------------------------------//
+Mesh File Name:                 Data/Static/Custom/Buildings~Towers~Tower 02~Main-080@88_100_83.msh
+Texture File Name:              Data/Static/Buildings/Towers/Tower 02/Main01.bmp
+//-------------------------------------------------------//
+Effect Type:                    GEFFECT_RGLASS
+Effect Texture:                 Data/Static/Buildings/Towers/Tower 02/Windows.bmp
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_LIGHTMAPS
+Effect Textures Num:            1
+Effect Texture:                 Data/Misc/LightMap.bmp
+Effect Color:                   000,000,000
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_SELFILLUM
+Effect Texture:                 Data/Static/Buildings/Towers/Tower 02/MainSI01.bmp
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_LIGHTS
+Effect Size:                    1.5
+Effect Color:                   000,000,000
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_SHADOW
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+//-------------------------------------------------------//

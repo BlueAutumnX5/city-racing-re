@@ -1,9 +1,8 @@
 """Methods called on the light manager 0x02647980 (ecx = 0x2647980; call X), and inside each
 method every compare against its count field +0x40c, to find the light-list capacity."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

@@ -1,0 +1,17 @@
+[package]
+name = "crlaunch"
+version = "0.1.0"
+edition = "2021"
+description = "Windowless launchers for the City Racing RE tools (no console window is ever opened)"
+
+[[bin]]
+name = "panel_launch"
+path = "src/bin/panel_launch.rs"
+
+[[bin]]
+name = "editor_launch"
+path = "src/bin/editor_launch.rs"
+
+[profile.release]
+opt-level = "z"
+strip = true

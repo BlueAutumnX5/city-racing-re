@@ -25,7 +25,6 @@ No preset raises "Base Health". Repair cost is priced per hit point lost, so inf
 max health inflates the repair bill without buying real durability. Learned the hard way.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import re
 import shutil
@@ -33,9 +32,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
+import worldlayer
 
-STOCK_DATA = crpaths.STOCK_DATA
-LIVE_DATA = crpaths.LIVE_DATA
+STOCK_DATA = r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\Data"
+LIVE_DATA = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data"
 
 # field -> value. Suspension keeps the game's odd "25.f" style.
 PRESETS = {
@@ -234,6 +234,8 @@ def cmd_apply(preset, cars, write):
         print("\n(preview only - nothing written)")
         return 0
 
+    names, payloads = worldlayer.overlay(names, payloads)    # the World Editor's object lists stay in
+    hdr, pak = crpak.build_archive(names, payloads)
     for ext, blob in (("hdr", hdr), ("pak", pak)):
         dst = os.path.join(LIVE_DATA, "Objects." + ext)
         tmp = dst + ".new"

@@ -1,7 +1,6 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 
-ROOT = crpaths.work(r"extracted")
+ROOT = r"D:\Projects Overflow\City Racing Work\extracted"
 
 def frac_hi(b):
     return sum(1 for c in b if c >= 0x80) / max(1, len(b))

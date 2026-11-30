@@ -5,8 +5,7 @@ New hook 0x004288ab (`mov ecx,esi; call 0x427880`, 7 bytes), so: dome -> Milky W
 cave sets the stars' states itself through the game's cached setters (fog off 0x0040b0f0, z off
 0x0040b000, z-write off 0x0040afd0, lighting on 0x0040b030, blend ONE/ONE 0x0040b060), the world matrix
 (camera translation, device SetTransform +0xb0) and FVF XYZ|TEX1 (+0x164) - the moon pass sets its own."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

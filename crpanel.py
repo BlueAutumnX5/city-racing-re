@@ -12,7 +12,7 @@ empty), the race-route (chaos) switch, and the tools, in one window; hover anyth
 explanation. Apply runs `racemod.py setup <json>`: ONE rebuild of game.exe from the pristine backup,
 the same code path as `Race Chaos.bat` (which still works). Settings are checked first and saved
 only after a verified write. Preview = the same build in memory, nothing written. The game must be
-CLOSED to apply; the panel watches for it. Launch: `RE Control Panel.bat`.
+CLOSED to apply; the panel watches for it. Launch: `RE Control Panel.exe` (no console; the .bat still works).
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -31,8 +31,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import panini    # noqa: E402  (the saved Panini settings are applied at import)
 import racemod   # noqa: E402
+import realtime  # noqa: E402  (the Real-Time tab: things done live in the running game)
 
-PYDIR = os.path.dirname(sys.executable)              # the interpreter running the panel (.venv or python.org)
+PYDIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Python\Python314")
 PY = os.path.join(PYDIR, "python.exe")
 PYW = os.path.join(PYDIR, "pythonw.exe")
 CFG = os.path.join(HERE, "crpanel_apply.json")
@@ -85,7 +86,12 @@ def save_prefs(p):
 
 # ---------------------------------------------------------------- words for gamers
 EXTRA = {
-    "view": ("See further",
+    "trafspread": ("Traffic everywhere", "New traffic appears anywhere from 60 m out to the spawn distance, evenly.",
+                   "Normally every new traffic car appears on a ring exactly at the spawn distance, so with a long spawn "
+                   "distance the cars crowd far away and your own streets are empty.\n\nWith this, each new car picks "
+                   "a random spot from 60 m out to the spawn distance, with the same number of cars per street near "
+                   "you as far away. Cars that appear in view fade in over a second. Needs Traffic Behavior."),
+    "view": ("Traffic Behavior",
              "View 1600 m, up to 60 cars around you, far cars keep their bodies and collisions.",
              "Pushes everything further out.\n\n"
              "- You see 1600 m instead of about 600 m (fog starts at 1200 m).\n"
@@ -98,7 +104,16 @@ EXTRA = {
              "Costs some FPS in the busy city centre. Off = the stock distances."),
     "overlay": ("Developer overlay", "FPS, loaded chunks and car count on screen.",
                 "Shows the developers' info in a corner of the screen: FPS, loaded map chunks, number "
-                "of cars and more.\n\nGreat for testing. Turn it off for clean videos and screenshots."),
+                "of cars and more.\n\nWith \"G hides the HUD\" ticked, the G key hides it in the game.\n\n"
+                "Great for testing. Turn it off for clean videos and screenshots."),
+    "hudkey": ("G hides the HUD", "G: everything, then no stats, then a clean picture with no HUD.",
+               "The G key, while you drive, for screenshots and videos:\n\n"
+               "1st press: the developer stats in the corner hide.\n"
+               "2nd press: the whole driving HUD hides too - speedometer, gear, shift bar, minimap, race arrow "
+               "and messages - a clean picture.\n"
+               "3rd press: everything is back.\n\n"
+               "Without the Developer overlay, G simply flips between the HUD and a clean picture. "
+               "The pause menu (Esc) always shows. Every new game starts with everything shown."),
     "racers": ("More racers", "4, 6, 8, 10 or 12 opponents per race.",
                "Every race picks 4, 6, 8, 10 or 12 opponents (equally likely) instead of the stock "
                "number. Opponents don't take away from the normal traffic."),
@@ -165,6 +180,19 @@ EXTRA = {
                   "you are 24 m from your next route point - one wide drift or detour is enough. Set your own "
                   "distance below. Note: the race still counts the route points in order, so if you skip one "
                   "you must go back to it; the reset is what rescues you when lost. 2000 = practically off."),
+    "fastrays": ("Faster rays", "Each ray checks only the objects near it, not the whole city.",
+                 "Every car checks the ground under each wheel every physics step, and the 2005 physics library "
+                 "answers each check by looping over EVERY object in the city (about 800-1100 of them). Even with "
+                 "'Faster physics' that loop was a quarter of the game's main CPU core in your profile.\n\n"
+                 "With this, objects that cannot move right now (buildings, poles, sleeping props) sit in a map of "
+                 "16 m squares, refreshed every physics step; a ray only looks at the squares it crosses, plus "
+                 "everything that is moving. The ORIGINAL physics code then does the exact test on that short list, "
+                 "in the original order - so every hit is the same as before.\n\n"
+                 "Check: the original answers every ray (the game drives exactly as before, a bit slower while it "
+                 "checks), and the new way runs beside it on a copy; every difference is counted, and "
+                 "re-tools\\fastrays_watch.py shows the count and the speed of both.\n"
+                 "On: the new way answers.\n\n"
+                 "Replaces 'Faster physics' (they work on the same code). Needs the real drivetrain (crdrive.dll)."),
     "rayfast": ("Faster physics", "Car wheels stop checking every object in the city, every step.",
                 "Your CPU profiles showed 65-75% of the game's main thread going to one thing: every car "
                 "checks the ground under each wheel every physics step, and the 2005 physics library "
@@ -197,6 +225,77 @@ EXTRA = {
                    "Hitting a police car: at least 5 bars (original at least 3). Like the original, "
                    "this is a minimum, not an addition - otherwise one long scrape along a police car "
                    "would fill the bar instantly. Every crash also adds a little by itself, as before."),
+    "kerbs": ("Kerbs you can feel (2008)", "Sidewalks lift the wheels again, like the original 2008 game.",
+              "In the original 2008 City Racing, driving onto a sidewalk lifts the car's wheels up the kerb. The "
+              "2011 GameTop version lost that: its newer physics engine reads the sidewalks' saved collision 8 bytes "
+              "off, so every sidewalk is ghost-like and the wheels stay at road height.\n\nWith this, the game "
+              "rebuilds each sidewalk's collision from its own triangles when the map loads (the same sidewalks, "
+              "the same heights as 2008). Every car feels them - yours, traffic, police and racers.\n\nSidewalks "
+              "you add or move with the World Editor have no collision yet."),
+    "smartracers": ("Racer driving", "Blind = the shipped racers; Reckless / Aware look ahead.",
+                    "How the race opponents drive round other cars.\n\n"
+                    "Blind (shipped): the original racers. They only see the first car right on their line and swerve "
+                    "at the last moment - never braking. This is what makes races such chaos.\n\n"
+                    "Reckless: they look about 2.5 seconds ahead at every car near them (traffic, police, other "
+                    "racers), pick an overtaking line early and swerve round, but never lift off. Boxed in with no "
+                    "gap, they take the least bad line flat out.\n\n"
+                    "Aware: the same, and when there is no gap they brake - follow the car ahead, or stop short of "
+                    "a car crossing in front.\n\n"
+                    "Both still race YOU: they never move out of your way, so they can bump and block you. Needs the "
+                    "real drivetrain (crdrive.dll)."),
+    "hairpins": ("AI follows hairpins (no shortcuts)", "Racers and traffic stay on the road in hairpins and tight corners.",
+                 "Racers and traffic no longer take a shortcut across the inside of hairpins and tight corners.\n\n"
+                 "Racers aim at a point 12-16 m down the road. In a hairpin that point is already round the bend, "
+                 "so they drove straight across the inside (up to 6.6 m off the road on your volcano roads). Now, "
+                 "only where that line would leave the road, they steer at a nearer point and use the road's width "
+                 "like a racing line, and they brake early enough for the bend they really drive. On straights and "
+                 "gentle bends nothing changes.\n\n"
+                 "Traffic planned only about 80 m ahead and planned the next stretch at the last moment, so a turn "
+                 "right after it came as a surprise and they cut the corner. Now they plan the next stretch about "
+                 "30 m early and add it on, so they see the turn coming like any other.\n\n"
+                 "Works with every 'Racer driving' choice and with Smart traffic on or off. Needs the real "
+                 "drivetrain (crdrive.dll)."),
+    "racerchase": ("Police chase", "Who the police go after: you, and racers who run people over or ram them.",
+                   "Who the police chase.\n\n"
+                   "You: the original game - they chase you once your wanted level is high enough. Untick it and they "
+                   "never start chasing you.\n\n"
+                   "Racers: a race opponent that runs over a pedestrian (+0.4 wanted) or rams a police car hard (+0.5) "
+                   "gets a wanted level of its own, by the same rules as yours. Every police car that sees it (within "
+                   "'Police sight', 125 m) chases it. Away from them (past 'Evade distance', 100 m) its wanted level "
+                   "drains like yours, and below 0.25 they give up. Caught - a police car right next to it and it "
+                   "nearly stopped for 5 seconds - it is OUT OF THE RACE: it stops for good. The next race starts "
+                   "clean.\n\n"
+                   "Traffic: not yet - it comes once the racers are proven in the game.\n\n"
+                   "Needs the real drivetrain (crdrive.dll)."),
+    "smarttraffic": ("Smart traffic", "Traffic predicts, gives way, untangles jams and dodges fast cars.",
+                     "Traffic drivers that think ahead instead of only stopping for whatever is in front of them.\n\n"
+                     "- They predict where every nearby car will be in the next 3 seconds, so a car that is only turning "
+                     "away or parked beside the road no longer stops them.\n"
+                     "- Queues keep a safe gap and roll smoothly.\n"
+                     "- At junctions they give way like real drivers: racers, police and you first, then whoever is "
+                     "already in the crossing or gets there first; a left-turner gives way to oncoming cars; give way "
+                     "to the right.\n"
+                     "- Gridlock (four cars each waiting for the next) is spotted and one of them goes first.\n"
+                     "- Stuck in a pile, a car tries short moves in its head (back up left or right, creep around) "
+                     "and drives the one that misses the other cars and the walls, poles and buildings. After about "
+                     "8 seconds with no clean way out it may gently nudge a STANDING car at walking speed.\n"
+                     "- A racer, police car or you coming fast: they move over if the side is clear, else brake. From "
+                     "BEHIND most drivers don't notice - about 1 in 3 checks the mirrors.\n"
+                     "- Poles and boards in the lane: they drive around if a side is free, else stop.\n"
+                     "- Honking only when stuck long (6 s), boxed in, or when you block them for 3 s.\n\n"
+                     "Racers and police drive as before. Needs the drivetrain (crdrive.dll)."),
+    "boardbridge": ("Billboards near bridges", "Race offers can appear near a bridge, just not on or under it.",
+                    "The game keeps race billboards away from every bridge, measuring from a big ball around the "
+                    "whole bridge: a long bridge blocks billboards far around it (your 420 m bridge: 271 m from its "
+                    "middle, both cliffs included).\n\nWith this, the distance is measured to the bridge itself (its "
+                    "deck and piers seen from above), plus the margin below. Billboards still never stand on or "
+                    "under a bridge, and a race still never ends on one."),
+    "carlimit": ("More cars", "Room for more than 64 cars at once (traffic, police and racers together).",
+                 "The game keeps every car - yours, traffic, police and race opponents - in one list of 64 places. "
+                 "This gives it a bigger list (Car limit below, 64..256), so the Traffic cars slider can go past 60 "
+                 "and a big spawn distance does not leave your own streets empty.\n\n"
+                 "More cars cost frame rate, mostly in the city centre (every car drives and checks the others "
+                 "around it). Try 128 first and watch the FPS."),
     "morepolice": ("More police", "Fixes the 'police disappear' bug and adds more patrols.",
                    "Bug in the original game: it only allows 4 police cars to appear EVER until the "
                    "next race or reset - when they drive away, no new police come.\n\n"
@@ -237,6 +336,193 @@ EXTRA = {
                "Without this, the 16 nearest cars light the world. Each lit car costs a little FPS in busy "
                "streets, so set a smaller number below if the game gets slow.\n\n"
                "Needs 'Headlights light the world' (it is switched on with it)."),
+    "blinkers": ("Turn signals", "Real blinkers: AI cars signal before junction turns; you use Q / E, W = hazards.",
+                 "Every car's amber corner lamps stop being 'always on'. They glow a little softer than before "
+                 "and FLASH brighter on the side a car turns to, about 86 times a minute (both brightnesses are "
+                 "set below).\n\n"
+                 "Traffic, police and racers read their own planned route: about 3 seconds before a junction "
+                 "where they turn (20-45 m), that side starts blinking, and it stops once they are on the new "
+                 "road. Driving straight through a junction or round an ordinary bend: no signal.\n\n"
+                 "Your car: Q = left, E = right (press again to switch off), W = hazards (all four).\n\n"
+                 "Needs the drivetrain (it runs in crdrive.dll); it is switched on with it."),
+    "mapicons": ("Minimap passenger icons", "Brings back two unused icons: a person hailing, and a house for the drop-off.",
+                 "The game's icon sheet has a person with an arm out and a house, which nothing in the original game "
+                 "ever draws.\n\n"
+                 "Yellow person: someone is hailing a ride. Far away, the icon sits at the edge of the minimap and "
+                 "points you the right way.\n\n"
+                 "Green house: where your passenger wants to go, instead of the old blinking green dot."),
+    "birdcam": ("Bird's-eye camera", "C also cycles to a high view behind your car, with the full HUD - drive in it.",
+                "One more step on the C key: close, far, third view, bird's-eye, then back to close.\n\n"
+                "The view sits high above and behind your car and turns with it, so your car's nose always points "
+                "up the screen. It does not spin, and the speedometer, minimap and the rest of the HUD stay on. "
+                "Height and Tilt below set it (Apply after a change).\n\n"
+                "The original game's circling view still shows when your car goes under water; C leaves it once "
+                "the car is out of the water (only Reset did before). Cutscenes are not affected."),
+    "waterlevel": ("Water level", "The sea, from drought to a sunken city.",
+                   "Raises or lowers the sea everywhere: the surface, the shore, car floating, the camera, what grows by the water."),
+    "surfaces": ("Painted surfaces", "Off for now: factory grip. Painted ground with its own grip.",
+                 "OFF BY DEFAULT FOR NOW: you chose factory grip everywhere (2026-11-07), dirt roads included. "
+                 "The World Editor's surfaces all start at grip 1.00, the factory value.\n\n"
+                 "The original game has no materials: the only thing it knows is how far you are from the road.\n\n"
+                 "With this on, every wheel takes the grip of the surface painted under it in the World Editor (tool 5), "
+                 "every car, yours included. Ground you never painted stays exactly as the original game.\n\n"
+                 "New paint and new grip values come in with Apply world edits, without a new game.exe. Press Apply to "
+                 "game.exe once, to turn this on."),
+    "linger": ("Dust and smoke linger", "Dirt dust, tyre smoke and engine smoke hang in the air for 6 s.",
+               "Real dust and smoke hang in the air. Here all three last 6 seconds:\n\n"
+               "- Dirt-road dust (the game: 2 s).\n"
+               "- Tyre smoke on asphalt.\n"
+               "- Smoke from a damaged engine (the game: 0.5-1.25 s), as a thin trail: standing still, a third "
+               "as many puffs, rising and growing slower, so a wreck trails a dark plume about 5 m tall instead of a "
+               "tower. On the move a puff comes at least every metre (at most 20 a second), born wide enough to "
+               "touch the last one, so a fast damaged car pulls one joined trail instead of separate black blobs. "
+               "It gets darker with the damage: as in the original game up to half damage, 0.30 at 60 %, 0.35 at "
+               "100 %.\n\n"
+               "Each stays thick for 1 second, then fades away over 5.\n\n"
+               "Room for 2048 dust and tyre-smoke puffs (the game had 256). When a pool is full, the oldest puffs "
+               "make room for new ones instead of new ones never appearing. Needed by Tyre smoke on asphalt."),
+    "tyresmoke": ("Tyre smoke on asphalt", "Sliding tyres on tarmac puff grey tyre smoke.",
+                  "The original game only throws dust on dirt roads. Now a wheel that really slides on a paved "
+                  "surface (harder than it takes to leave a tyre mark) puffs grey tyre smoke - the game's "
+                  "own dirt-road dust puff, same size and rise, a little more see-through, dimmer at night like the dust, only "
+                  "coloured like rubber smoke - every car, yours included.\n\n"
+                  "The game can show 256 dust puffs at once (shared with the dirt-road dust): in a big pile-up the "
+                  "newest puffs simply wait for room."),
+    "shiftbar": ("Shift-light bar", "A row of shift lights at the top centre of the screen.",
+                 "Ten LEDs at the top middle of the screen, like a race car's: green, then yellow, then red as "
+                 "the revs climb towards the limiter. When it is time to shift (the same moment the small needle "
+                 "blinks red) a manual or F1 box flashes them all red - shift now: 1st gear at 90 % of the "
+                 "redline, every other gear about a quarter second before the limiter at the speed the revs "
+                 "are climbing (never before 90 %, always by 98 %). An automatic shifts itself, so its bar just "
+                 "fills.\n\n"
+                 "Needs the widescreen HUD (it draws right after it); it is switched on with it."),
+    "bridgemarks": ("Tyre marks on bridges", "Skid marks stay on bridges and ramps instead of the ground below.",
+                    "In the original game a tyre mark always lies on the TERRAIN under the tyre - so a skid on a "
+                    "bridge left its marks on the sea floor below the water.\n\n"
+                    "Now a mark goes where the tyre really touches when that is clearly above the terrain (a "
+                    "bridge deck, a ramp, a roof). On ordinary ground and roads nothing changes."),
+    "water": ("Real water", "Water slows you by its depth and speed; deep water floats a car, then it sinks.",
+              "The original game took 10 % of a car's speed EVERY FRAME in water, whatever the depth (a fast car "
+              "dropped to walking pace in half a second, and faster or slower with the FPS), and deep water held "
+              "every car up like a boat.\n\n"
+              "Now the water pushes on what is under it, per second: in 10 cm only the tyres plough (a tug and "
+              "spray), from the sills up the whole front - roughly 60-80 km/h flat out in 10 cm, 30-45 in 25 cm, "
+              "15-30 in 40 cm. From about 45-60 cm (light to heavy cars) a car floats off its wheels, low in the "
+              "water (about mid-door) with a slow, "
+              "heavy bob and drifts. Like an intact car in real tests (they floated up to about a minute): the "
+              "engine bay floods first, the cabin slowly; the nose dips gently, about a minute later it goes "
+              "under at ~35 degrees and falls to the bottom. Crash damage floods it sooner. The engine keeps "
+              "running (unless Engine hydrolock is on). Every car, the same at any frame rate. Deep water no longer swings your camera round.\n\n"
+              "Needs the gearbox (crdrive.dll) on."),
+    "sirens": ("Police sirens: one per car", "Every chasing police car has its own siren that moves with it.",
+               "In the original game there was ONE siren for all police: the first chasing car got it, it was placed "
+               "where that car was when it started and never moved with it, and only within 50 m of you.\n\n"
+               "Now every chasing police car has its own siren that follows it as it drives (with the real Doppler "
+               "effect as it passes), heard up to 300 m away and fading out over the last 50 m. Each one keeps the "
+               "original sound: the game's two siren clips in turn, each at a random pitch like the original "
+               "(about 2.5 s of siren, then a short pause). When a chase ends the siren fades out.\n\n"
+               "Needs Real echoes (it is ticked for you) and the real drivetrain (crdrive.dll). New on 2026-11-28: "
+               "checked against the game's code and real DirectSound, not yet heard in the game - tell Claude how "
+               "it sounds."),
+    "echoes": ("Real echoes", "Engines, crashes and tyre screech echo off buildings and hills; muffled behind buildings.",
+               "In the original game an engine sounded the same everywhere, and only within 50 m of you.\n\n"
+               "Now engines are heard up to 100 m away, and every engine near you also sounds off the world round "
+               "it:\n"
+               "- a building or a hill sends its echo back late (about 0.3 s from a wall 50 m away, 0.6 s from 100 m) "
+               "and from its own side, with the revs of back then - a car revving past a wall revs again from the "
+               "wall;\n"
+               "- in a street the walls close by make an engine sound fuller and wider;\n"
+               "- crashes and tyre screech echo too: a bang, then the bang again off the walls;\n"
+               "- a building between you and a car muffles it: you hear it round the building, dull.\n"
+               "A wall gives back nearly all of the sound, highs included (concrete keeps 98 %); a hill less.\n\n"
+               "Engines, crashes and tyre screech (not horns or sirens), off buildings and the ground (not loose "
+               "objects). Your own engine is right under the camera, so ITS echoes are quiet next to it - as in a real "
+               "car; other cars, and every crash, echo the clearest. Strength 100 % = what a real wall gives back; up "
+               "to 400 % = louder than real (easier to hear on laptop speakers); 0 % = no echoes, but engines are "
+               "still heard to 100 m and muffled behind buildings.\n\n"
+               "Needs the gearbox (crdrive.dll) and Gapless engine sound on."),
+    "keeplinks": ("Keep my AI links", "The game keeps the yellow AI links exactly as you made them in the World Editor.",
+                  "In the original game the yellow AI lines between the red boxes were rebuilt at every start: each red "
+                  "box was linked to every red box touching it, and boxes apart were never linked.\n\n"
+                  "Now the game keeps the links saved in the map, exactly as you made them in the World Editor (tool 9 "
+                  "AI path): a link can join boxes far apart, and two touching boxes can stay apart. For the shipped "
+                  "map nothing changes (its saved links are exactly what the old rebuild made - checked on the real "
+                  "load code).\n\n"
+                  "Needed before 'Apply world edits' brings your AI paths into the game: without it the game would "
+                  "throw your links away.\n\n"
+                  "Also: pressing R (reset) next to a red box that has no links no longer crashes the game - the car "
+                  "goes onto that box, facing the way it pointed."),
+    "tallland": ("Tall land", "Ground up to 240 m is solid; no more endless 'GetExactAltitude() error!' box.",
+                 "In the original game the ground was only solid up to 81 m (80 m map maximum x 2, plus 1): on "
+                 "higher ground - your cliffs at 86-89 m, the top of the long bridge - wheels found nothing and "
+                 "the car fell through. People, traffic and objects looked for the ground from 160 m down, and "
+                 "ground above that made the game show 'GetExactAltitude() error!' again and again (Alt-F4 was the "
+                 "only way out).\n\n"
+                 "Now the ground is solid up to 241 m and is looked for from 480 m down. If something is still "
+                 "missed, the game takes the height of the land there instead of showing the box. The sea and "
+                 "everything else that uses the map's height stay as they were; on the shipped map (80 m at most) "
+                 "every wheel hits exactly as before (checked on the game's own code).\n\n"
+                 "The World Editor sees this and lets you build up to the new limit."),
+    "linkpath": ("AI follows my links", "New traffic and races drive along the AI links you made, and keep "
+                                        "bridge and street levels apart.",
+                 "In the original game the route finder (traffic routes, races, people, police) only stepped "
+                 "between red boxes that TOUCH, and never looked at the yellow links: boxes you clicked apart "
+                 "with tool 9, and a bridge deck joined by long links, were islands - no new traffic and no "
+                 "race billboards there.\n\n"
+                 "Now the route finder also follows your saved links (any length), and two touching boxes more "
+                 "than 10 m apart in height (a deck over a street) are treated as different levels, so a route "
+                 "never jumps between them. Finding the nearest road for a car or person prefers boxes on its "
+                 "own level. On the shipped map nothing changes (all its links touch, and no touching road boxes "
+                 "are more than 8.1 m apart in height - checked on the game's own code).\n\n"
+                 "Needs 'Keep my AI links' (switched on with it). Pick 'Stock routes + A* fix' (or a chaos "
+                 "level) as well: unreachable spots on an edited map trigger the game's old route bug."),
+    "natureobj": ("Rocks + trees as objects", "Rocks and trees you took or placed in the World Editor are drawn.",
+                  "The game makes most of its rocks and trees itself, from the ground map, and draws them its own way. "
+                  "When the World Editor takes one of them (click it in Objects) or places a new one, it becomes a "
+                  "normal object - and the original game never draws a rock or tree object: it stays invisible "
+                  "(you can still bump into it).\n\n"
+                  "With this, rock and tree objects are drawn like the generated ones. Nothing else changes."),
+    "plantseed": ("Rocks + trees keep their look", "A generated rock or tree keeps its look when others near it change.",
+                  "The game makes most of its rocks and trees itself, from the ground map, and picks each one's model (that "
+                  "is its colour) and tilt with random numbers. Those numbers ran on from one rock or tree to the next, so "
+                  "taking, planting or removing one in the World Editor gave every later rock and tree of that 120 m "
+                  "square a different look - a rock next to it could turn from purple to yellow.\n\n"
+                  "Now each rock and tree picks its look from its own spot on the map only, so changing one never changes "
+                  "another. Where things grow stays exactly the same, and grass is not touched (checked on the game's own "
+                  "planting code).\n\n"
+                  "Once, when you switch this on, every generated rock and tree gets a new random look (same places). Tree "
+                  "crowns can still shuffle a little when a square is rebuilt."),
+    "objup": ("Object roll", "Objects you tilted sideways in the World Editor stay tilted in the game.",
+              "In the original game every placed object stands with its top straight up: turning and tipping "
+              "forward / back are saved, but a sideways tilt (roll) was thrown away when the map loaded.\n\n"
+              "Now an object whose block in StaticObjects.obj has an 'Object up direction:' line (the World "
+              "Editor writes it only for rolled objects) keeps that tilt. Every other object, and every object of "
+              "the shipped map, loads exactly as before (checked on the game's own loader). A game without this "
+              "simply ignores the line."),
+    "hydrolock": ("Engine hydrolock", "Water in a running engine's air intake stops it dead, until the car is reset.",
+                  "Off by default - for experimenting. With it on, when the water reaches a car's air intake "
+                  "(behind the grille, about 60 cm off the road) while its engine runs, the engine sucks water: "
+                  "it misfires and loses power, then the crank stops dead - in under 2 s at idle, under a second "
+                  "at high revs. An engine that is not turning does not suck water. Out of the water before it "
+                  "locks, the misfires fade.\n\n"
+                  "A locked engine gives no drive and shows 0 revs. Reset the car (or a race reset puts a racer "
+                  "back) and the engine runs again and the car is dry - every car, racers included.\n\n"
+                  "Needs Real water on."),
+    "airwheels": ("Wheels in the air", "Wheels keep spinning in jumps; driven wheels follow the engine.",
+                  "In the original game a wheel in the air slowed down fast - and with the faster physics rate "
+                  "even faster (half its spin gone every half second).\n\n"
+                  "Now, for every car (yours, traffic, police, racers):\n"
+                  "- a free wheel (not driven, or in neutral / clutch in) loses half its spin every 3 seconds, "
+                  "like a real wheel with a lightly dragging brake - the same at any physics rate;\n"
+                  "- a driven wheel in gear turns with the ENGINE: floor it mid-air and the wheels spin up, lift "
+                  "off and they slow with the revs, the limiter shows on them. AI cars need 'AI gearboxes'.\n\n"
+                  "Needs the drivetrain (it runs in crdrive.dll); it is switched on with it."),
+    "revlights": ("Reverse lights", "A car in reverse shows white lamps beside its tail lamps.",
+                  "When a car reverses, a WHITE lamp glows beside each tail lamp, nearer the middle of the car (the "
+                  "car models have no reverse lamps of their own). The red tail lamps stay red.\n\n"
+                  "Your car: whenever R is engaged (manual or automatic), even standing still - like a real "
+                  "car's switch on the gearbox. Traffic, police and racers: when they back up.\n\n"
+                  "Needs 'Turn signals' (it is switched on with it)."),
     "manual": ("Manual gearbox", "Shift gears yourself: X = up, Z = down, Shift = clutch. Real RPM, tachometer, engine sound.",
                "Your car gets a real manual gearbox (traffic, police and racers keep the original drive).\n\n"
                "X shifts up, Z shifts down, hold Shift for the clutch. You start in 1st. N (neutral) is "
@@ -257,7 +543,7 @@ EXTRA = {
                "1st gear pulls exactly like the original launch, and top gear reaches the original top "
                "speed - the difference is in between, and that you choose when to shift.\n\n"
                "Number of gears: the slider below (4, 5 or 6)."),
-    "manpower": ("Gearbox power", "How strong the manual gearbox's engine is (100 % = realistic).",
+    "manpower": ("Manual gearbox power", "How strong the manual gearbox's engine is (100 % = realistic).",
                  "100 % = a realistic engine: in the right gear it keeps pulling hard all the way up "
                  "(constant power). The original game's engine is weak between 50 km/h and top speed, so "
                  "100 % is clearly quicker than the original car - most of all on cars with high "
@@ -356,7 +642,7 @@ EXTRA = {
                   "splat 10-20 seconds - so they are always gone by the time you come back (driving away only "
                   "hides them; they were simply used up).\n\n"
                   "With this both stay at full colour for the minutes you set (60 = one hour), then fade as "
-                  "before. The game now keeps up to 8192 tyre-mark strips and 1024 splats (originally 64 and "
+                  "before. How many tyre-mark strips and splats the game keeps is set below (originally 64 and "
                   "512): when they are all used, the newest replaces the oldest instead of not appearing at all."),
     "camfix": ("Camera: higher, close view farther", "Both chase views sit a bit higher; the close one a bit farther back.",
                "The close chase view moves 10 % farther back (the far view stays). Both views are lifted by a "
@@ -369,7 +655,7 @@ EXTRA = {
                   "- the game folder pops up in Explorer every time you exit.\n\n"
                   "With this on, the game simply skips that step and closes."),
     "newaudio": ("New music + ambience", "Adds your race music track and the new city / night countryside ambience.",
-                 "Adds the sounds from your music folder (local.ini music=, built by newaudio.py):\n"
+                 "Adds the sounds from D:\\My Downloads\\Music (built by newaudio.py):\n"
                  "- race music: a 9th track, picked at random with the game's 8 originals;\n"
                  "- city sounds: a 5th city ambience, day and night;\n"
                  "- dirt roads night: a 4th countryside ambience at night.\n\n"
@@ -380,19 +666,117 @@ EXTRA = {
             "close to that limit; running out would crash it.\n\n"
             "This flag lets it use up to 4 GB. It changes no game code. Very old games sometimes "
             "dislike it - if the game acts strange with it on, turn it off."),
+    "recorder": ("Debug recorder (for Claude)", "While you play, write what happens to a log Claude can read. F9 marks a moment.",
+                 "For finding bugs together. While this is on, every play session is written to a text file in the "
+                 "game's folder: Play logs\\<date> <time>.log. It records your driving (speed, gear, wanted level, "
+                 "lightbar, where you are) twice a second; the cars near you once a second (what each one is doing, "
+                 "how fast, the ground and road under it); when a car gets stuck; what the police do (who is blamed, "
+                 "chased, caught, and why a chase ends); what racers and traffic decide (dodge, hold, go around); slow "
+                 "frames and pauses; and a last line when the game closes normally - if that line is missing, the game "
+                 "crashed.\n\n"
+                 "Press F9 when you see something odd: it beeps and marks the moment, and Claude reads what happened "
+                 "around it.\n\n"
+                 "The files stay on your PC: about 10-20 MB per hour of play (the game's drive, C:) - delete old ones "
+                 "any time. Nothing shows on screen (unless you also tick 'last event on screen'). Turn it off when "
+                 "you do not need it."),
+    "rechud": ("Debug recorder: last event on screen", "Show the recorder's newest line under the top-left stats.",
+               "One small yellow line under the top-left stats, in the same font: the newest thing the debug recorder "
+               "wrote - police (blame, chase, caught), racer and traffic decisions, your F9 marks. It changes often.\n\n"
+               "It needs the debug recorder and the top-left stats (they tick themselves), and it hides with the stats "
+               "when you press G. It shows in screen recordings, so untick it for YouTube videos - the log keeps "
+               "recording either way."),
 }
-STAGE2 = ("awdfix", "revboost", "gravity", "policeeyes", "evade", "morepolice", "smartpolice", "policefix", "wantedhits", "rayfast", "milkyway", "boardkeep", "racereset", "adaptive", "laa", "manual", "manpower",
-          "drivetrain", "aigears", "realcar", "carsounds", "keeplivery", "hudfix", "rpmdial", "racergod", "policedmg", "markskeep", "camfix", "quietexit", "newaudio")
-NIGHT_TAB = ("nightlock", "darknight", "headlights", "hlcars")      # Stage 2 #9, own tab (2026-10-31)
+# extras that start TICKED for an installed state that never knew them (racemod saves known_extras at each Apply)
+DEFAULT_ON = ("hairpins",)   # 2026-11-28 player's modal: "Own panel box, on"
+# The panel's tabs (player 2026-11-12: themed tabs, every box A-Z by the name shown). Each tab: (title, boxes), each box:
+# (box title, extras). An extra in racemod.EXTRAS that no box names lands in "Other extras" on the first tab, so none can vanish.
+TABS = (
+    ("AI Behavior", (
+        ("Racers, traffic and police", ("aigears", "evade", "racergod", "wantedhits", "morepolice", "racers", "policefix",
+                                        "view", "trafspread", "carlimit",
+                                        "policeeyes", "smartpolice", "policedmg", "smarttraffic", "smartracers",
+                                        "hairpins", "racerchase")),)),
+    ("Screen", (
+        ("Camera and screen", ("birdcam", "camfix", "overlay", "hudkey", "mapicons", "panini", "rpmdial", "shiftbar", "hudfix",
+                               "shadows")),)),
+    ("Driving Dynamics", (
+        ("Your car", ("awdfix", "gravity", "manual", "manpower", "drivetrain", "realcar", "revboost", "airwheels")),
+        ("Physics engine", ("fastrays", "rayfast", "fixedstep", "adaptive")))),
+    ("Sound", (
+        ("Sound", ("carsounds", "engineloop", "newaudio", "echoes", "sirens")),)),
+    ("The World", (
+        ("World and water", ("hydrolock", "markskeep", "surfaces", "water", "bridgemarks", "kerbs", "tyresmoke", "linger", "waterlevel")),
+        ("For World Editor maps (they matter once you Apply world edits)", ("linkpath", "keeplinks", "objup", "natureobj", "plantseed", "tallland")))),
+    ("Lighting", (
+        ("Night and headlights (what you tuned live with Night Mode, built into game.exe)",
+         ("nightlock", "headlights", "hlcars", "milkyway", "darknight", "revlights", "blinkers")),)),
+    ("Miscellaneous", (
+        ("Everything else", ("racereset", "nodamage", "boardkeep", "boardbridge", "keeplivery", "quietexit", "laa")),
+        ("For Claude (debugging)", ("recorder", "rechud")))),
+    ("Real-Time", ()),   # 2026-11-28 player: things done LIVE while the game runs, no Apply (realtime.py)
+)
+
+
+def az(names):
+    """Rows A-Z by the name the panel shows (case and apostrophes ignored)."""
+    return sorted(names, key=lambda n: EXTRA.get(n, (n,))[0].lower().replace("'", ""))
+
+
+# more value rows under an extra's own row: settings that belong to it but are not extras themselves
+SUB_ROWS = {"view": ("trafcars", "trafspawn", "trafdespawn", "trafrender"), "markskeep": ("tmpool", "blpool"), "blinkers": ("blinkflash", "blinksize"), "birdcam": ("birdtilt",)}
+# extras shown as radio buttons instead of a tick box: (text, mode or None = the extra off, tip)
+RADIO_ROWS = {
+    "fastrays": (("Off (shipped)", None, "Every ray loops over every object in the city (or 'Faster physics' does, "
+                                         "if ticked)."),
+                 ("Check", 2, "The original answers every ray; the new way runs beside it and every difference is "
+                              "counted (re-tools\\fastrays_watch.py). Use this first."),
+                 ("On", 1, "The new way answers: a ray looks only at the objects near it.")),
+    "smartracers": (("Blind (shipped)", None, "The original racers: they swerve at the last moment round the first car "
+                                              "on their line and never brake. The chaos."),
+                    ("Reckless", 1, "They see cars about 2.5 s ahead and swerve round early - but never lift off."),
+                    ("Aware", 2, "They see cars about 2.5 s ahead, swerve round early, and brake when there is no "
+                                 "gap. They still race you.")),
+}
+# extras shown as tick boxes that add up to a mask (racerchase: who the police chase): (text, bit, tip, ready)
+MASK_ROWS = {
+    "racerchase": (("You", 1, "The police chase you, as in the original game. Untick: they never start chasing you.",
+                    True),
+                   ("Racers", 2, "A racer that runs over a pedestrian or rams a police car hard is chased like you; "
+                                 "caught = out of the race.", True),
+                   ("Traffic", 4, "Not yet: it comes once the racers are proven in the game.", False)),
+}
+MASK_STOCK = {"racerchase": 1}          # this mask = the shipped game = the extra off
 # slider settings for valued extras besides the physics rate: label, step, format
 VALUE_ROWS = {
+    "fastrays": ("Faster rays", 1, "%.0f"),
+    "smartracers": ("Racer driving", 1, "%.0f"),
+    "racerchase": ("Police chase", 1, "%.0f"),
     "gravity": ("Gravity", 0.01, "%.2f"),
+    "waterlevel": ("Water level (metres)", 0.5, "%.1f"),
     "policeeyes": ("Police sight", 5, "%.0f"),
     "evade": ("Evade distance", 5, "%.0f"),
     "milkyway": ("Milky Way brightness", 0.1, "%.1f"),
     "morepolice": ("Police at once", 1, "%.0f"),
+    "carlimit": ("Car limit", 8, "%.0f"),
+    "boardbridge": ("Margin", 5, "%.0f"),
     "policedmg": ("Police damage x", 1, "%.0f"),
+    "echoes": ("Echo strength (%)", 10, "%.0f"),
     "markskeep": ("Marks stay (minutes)", 5, "%.0f"),
+    "blinkers": ("Glow when not blinking", 0.05, "%.2f"),
+    "birdcam": ("Height", 1, "%.0f"),
+    "birdtilt": ("Tilt", 1, "%.0f"),
+    "blinkflash": ("Blink brightness", 0.05, "%.2f"),
+    "blinksize": ("Corona size", 0.05, "%.2f"),
+    "trafcars": ("Traffic cars", 1, "%.0f"),
+    "trafspawn": ("Traffic spawn distance", 20, "%.0f"),
+    "trafdespawn": ("Traffic despawn distance", 20, "%.0f"),
+    "trafrender": ("Traffic render distance", 20, "%.0f"),
+    "viewdist": ("Render distance (the whole world)", 200, "%.0f"),
+    "physstatic": ("Solid: buildings, trees, rocks within", 10, "%.0f"),
+    "physcars": ("Solid: traffic and racers within", 10, "%.0f"),
+    "physlamps": ("Solid: streetlights, loose objects within", 10, "%.0f"),
+    "tmpool": ("Tyre-mark strips", 64, "%.0f"),
+    "blpool": ("Blood splats", 64, "%.0f"),
     "boardkeep": ("Billboard keep distance", 25, "%.0f"),
     "racereset": ("Race reset distance", 25, "%.0f"),
     "nightlock": ("Locked time of day", 0.5, "%.1f"),
@@ -415,9 +799,16 @@ VALUE_TIPS = {
              "handles it easily). 4.00 = 16 times the pixels: the sharpest middle of the screen, but "
              "heavy - the graphics card may become the limit and FPS can drop a lot. The far left and "
              "right edges gain little above about 2.5. In between works too.",
+    "arrow": "Where the race arrow sits: % of the way from the middle of the screen to the top.\n\n82 = the default, a little above the original game's 75. It stays at this place whatever width or height you give Panini (before, it sank lower the wider the view). In every view, the bird's-eye too.",
     "chase": "How far the chase camera sits behind your car.\n\n1.00 = the stock distance. Lower = "
              "closer, so your car looks bigger. 0.84 makes the car look the same size as in the "
              "original game, with the wide lens.",
+    "waterlevel": "How high the sea stands, in metres. 6.4 = the original game.\n\n0 = drought: the rivers run dry and you can drive the "
+                  "sea bed. 11 = flooded shores, about half the map is water but the roads mostly hold. 16 = sunken: most of the "
+                  "map is gone and about half the roads are under water, and the opening scene may never finish because the car "
+                  "floats away. 30 = only the hills are left.\n\nTraffic, races and police do not know about the water: they drive "
+                  "into it. Cars float and do not die. Roads you placed on water, and bridges, were built for 6.4 m, so they end up "
+                  "under water or high and dry.",
     "gravity": "How strong gravity is, in m/s2.\n\n10 = the original game (Earth). 1.62 = the Moon. "
                "3.71 = Mars. 24.8 = Jupiter.",
     "policeeyes": "How close (in metres) a police car must be to notice you and start a chase - if you "
@@ -448,6 +839,52 @@ VALUE_TIPS = {
               "6 = closer gears (more shifts, the engine stays nearer its best revs).",
     "markskeep": "How many minutes tyre marks and blood splats stay at full colour before they fade.\n\n"
                  "The original game: about 6-10 seconds.",
+    "blinkers": "How bright the amber corner lamps glow while a car is NOT signalling, times the original "
+                "game's glow.\n\n1.00 = exactly the original 'always on' look, 0 = dark. 1.00 = what you chose "
+                "(the original glow; only the blink is brighter).",
+    "birdcam": "How high above your car the bird's-eye view sits, in metres.\n\n15 = the default: high enough to see the junctions around you. Higher shows more of the city, but your car gets smaller. The car stays at the same place on the screen.",
+    "birdtilt": "How steeply the bird's-eye view looks down, in degrees.\n\n47 = the default: you see the road far ahead. 85 = almost straight down, like old top-down racers; 20 = a flat view from far behind.",
+    "blinkflash": "How bright a turn signal's flash is, times the original game's glow.\n\n1.00 = the "
+                  "original brightness, 2.50 = what you chose (the maximum: the blink clearly stands out). At night the colour is capped at full amber.",
+    "blinksize": "How big the amber lamps' glow (corona) is, times the original game's size.\n\n1.00 = the "
+                 "original, 1.50 = a bit bigger. It takes effect when the game loads the cars.",
+    "boardbridge": "How far from a bridge (its deck and piers, seen from above) a race billboard or a race finish must stay, in metres (0..60; 60 = the game's own margin).",
+    "carlimit": "How many cars the game can hold at once, all kinds together (64..256, the game had 64). Set it at least 4 above Traffic cars, plus room for race opponents and police.",
+    "trafcars": "How many traffic cars the game keeps around you in a busy place, your own car included (10..252, normal 60). Quiet places (forest, countryside) get fewer, as the map says. Race opponents come on top.\n\nAbove 60 needs More cars (with its Car limit at least 4 above this); without it the game stops at 64 cars in all.",
+    "trafspawn": "How far from the camera new traffic cars start, in metres (60..1024, normal 140).\n\nThe game can only hold 60 "
+                 "cars, however far this goes: a wider circle spreads them thinner, so your own streets get emptier. As a "
+                 "guide, measured with the camera parked in the city: normally about 50 of the 60 are within 140 m of you, at "
+                 "300 m about 28, at 1024 m only 1 to 4. "
+                 "After loading, cars also need time to drive in from that far.",
+    "trafdespawn": "How far from the camera traffic cars are removed, in metres (80..1100, normal 160).\n\nIt has to stay 20 m "
+                   "beyond the spawn distance, otherwise new cars would be deleted at once: if you set it lower, Apply "
+                   "raises it for you and says so in the log.",
+    "trafrender": "How far you can see traffic cars, body and lights, in metres (60..1100, normal 150). They fade out over the "
+                  "last 10 m.\n\nKeep it at or below the despawn distance, or cars vanish in plain sight. Keep it below "
+                  "the spawn distance if you don't want to see cars appear (they do fade in over a second).",
+    "viewdist": "How far you can see the world, in metres (600..2400 in steps of 200, normal 1600; the original game: 600)."
+                "\n\nEverything follows it: the land and its city blocks, buildings, trees, the far end of the view and the "
+                "fog (it starts at three quarters of it, never later than 1200 m). Higher = more to draw: lower FPS and more "
+                "memory. 1600 is what you have played with; above it is untested - go one step at a time. 2400 m shows the "
+                "whole map.",
+    "physstatic": "How far from the camera buildings, the city blocks, trees and rocks are SOLID, in metres (20..600, normal "
+                  "250; the original game: 20).\n\nBeyond it, traffic and racers drive straight through them (you are "
+                  "always close enough). Higher = more solid things for the physics to check every frame: it costs CPU. "
+                  "Traffic only lives as far as its despawn distance; racers can be anywhere.",
+    "physcars": "How far from the camera traffic cars and racers are SOLID, in metres (20..600, normal 250; the original "
+                "game: 20).\n\nBeyond it a car has no body and drives through buildings and other cars. Police cars are "
+                "always solid (the game's own rule), and so is any car touching a bridge or another car.",
+    "physlamps": "How far from the camera streetlights and loose objects (chairs, tables, ramps, race billboards) are SOLID, "
+                 "in metres (20..600, normal 160; the original game: 20).\n\nBeyond it cars pass through them. One group, "
+                 "as you asked on 2026-09-26 ('make the loose objects the same as streetlights').",
+    "tmpool": "How many tyre-mark strips the game keeps at once (one strip = one wheel's skid, until it "
+              "lifts or jumps).\n\nThe original game: 64. When all are used, the oldest one is reused. More "
+              "strips cost memory only as they fill up (16384 = up to 55 MB); the game only draws the ones on "
+              "screen. Steps of 64.",
+    "blpool": "How many blood splats the game keeps at once.\n\nThe original game: 512. When all are used, the "
+              "oldest one is reused. All splats are drawn every frame, so very high values cost a little "
+              "speed. 8192 is the limit (the graphics card's 16-bit vertex numbers). Steps of 64.",
+    "echoes": "How loud the echoes are.\n\n100 % = the real thing: a wall gives back nearly all the sound, a hill about half. 200 % = twice as loud (+6 dB), 400 % = four times (+12 dB): louder than real, easy to hear even on laptop speakers - but never louder than the sound itself. 0 % = no echoes at all, but engines are still heard to 100 m and muffled behind buildings. Steps of 10.",
     "policedmg": "How many times as hard every crash hits a police car.\n\n1 = the original game, 2 = "
                  "wrecked in about half the hits, 3 = about a third.",
     "morepolice": "The most police cars allowed around you at the same time.\n\nThe original game "
@@ -477,8 +914,11 @@ class PROCESSENTRY32W(ctypes.Structure):
                 ("pcPriClassBase", ctypes.c_long), ("dwFlags", wt.DWORD), ("szExeFile", wt.WCHAR * 260)]
 
 
-def game_running():
-    """True when THIS install's game.exe runs (the other GameTop games also call theirs game.exe).
+EDITOR_EXE = r"D:\Projects Overflow\City Racing Editor\game.exe"     # the World Editor's own copy of the game
+
+
+def game_running(path=None):
+    """True when THIS install's game.exe (or the game.exe at `path`) runs (the other GameTop games also call theirs game.exe).
     A game.exe whose path can't be read counts as ours - the safe side. If the Windows calls fail,
     racemod's name-only check decides."""
     try:
@@ -497,7 +937,7 @@ def game_running():
                 pids.append(e.th32ProcessID)
             ok = k32.Process32NextW(snap, ctypes.byref(e))
         k32.CloseHandle(snap)
-        want = os.path.normcase(os.path.abspath(racemod.GAME))
+        want = os.path.normcase(os.path.abspath(path or racemod.GAME))
         for pid in pids:
             h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
             if not h:
@@ -553,13 +993,99 @@ class Tip:
             self.top = None
 
 
+class RadioControl:
+    """Radio buttons for an extra with modes (smartracers: Blind / Reckless / Aware). The first button is the extra
+    OFF (its tick variable False), the others ON with that mode. Speaks ValueControl's language (set / value / valid,
+    ghost, entry, var) so saving, comparing and applying treat it like a slider; it follows its tick variable, so when
+    another row unticks it (a needed extra switched off) the buttons show Blind."""
+
+    class _NoEntry:
+        def configure(self, **kw):
+            pass
+
+    def __init__(self, check, choices, on_change):
+        self.check, self.on_change = check, on_change
+        self.mode = next(m for _, m, _ in choices if m is not None)
+        self.var = tk.StringVar(value="off")
+        self.ghost, self.entry, self.lbl = False, RadioControl._NoEntry(), None
+        check.trace_add("write", lambda *a: self._show())
+
+    def _show(self):
+        self.var.set(str(int(self.mode)) if self.check.get() else "off")
+
+    def picked(self):
+        v = self.var.get()
+        if v == "off":
+            self.check.set(False)
+        else:
+            self.mode = int(v)
+            self.check.set(True)
+        self.on_change()
+
+    def set(self, v):
+        if v is not None:
+            self.mode = int(round(float(v)))
+        self._show()
+
+    def value(self):
+        return float(self.mode)
+
+    def valid(self):
+        return True
+
+
+class MaskControl:
+    """Tick boxes that add up to one number (racerchase: 1 you, 2 racers, 4 traffic). The extra is ON unless the
+    boxes say the shipped game (MASK_STOCK). Speaks ValueControl's language like RadioControl; the mask is
+    remembered while the extra is off, and the boxes follow the extra's tick variable (a needed extra unticked ->
+    they show the shipped game)."""
+
+    def __init__(self, check, choices, stock, on_change):
+        self.check, self.stock, self.on_change = check, stock, on_change
+        self.bits = [b for _, b, _, _ in choices]
+        self.mode = sum(b for _, b, _, ready in choices if ready)
+        self.vars = {b: tk.BooleanVar(value=False) for b in self.bits}
+        self.ghost, self.entry, self.lbl = False, RadioControl._NoEntry(), None
+        self._quiet = False
+        check.trace_add("write", lambda *a: self._show())
+
+    def _show(self):
+        m = self.mode if self.check.get() else self.stock
+        self._quiet = True
+        for b, v in self.vars.items():
+            v.set(bool(m & b))
+        self._quiet = False
+
+    def picked(self):
+        if self._quiet:
+            return
+        m = sum(b for b, v in self.vars.items() if v.get())
+        if m == self.stock:
+            self.check.set(False)
+        else:
+            self.mode = m
+            self.check.set(True)
+        self.on_change()
+
+    def set(self, v):
+        if v is not None:
+            self.mode = int(round(float(v)))
+        self._show()
+
+    def value(self):
+        return float(self.mode)
+
+    def valid(self):
+        return True
+
+
 class ValueControl:
     """A slider and a text box for one bounded number, kept in step with each other. An empty text
     box shows the default in grey ghost text and means "use the default"."""
     def __init__(self, parent, row, label, lo, hi, step, fmt, default, unit, tip, on_change):
         self.lo, self.hi, self.step, self.fmt = lo, hi, step, fmt
         self.default, self.unit, self.on_change = default, unit, on_change
-        self.ghost, self._quiet = False, False
+        self.ghost, self._quiet, self.multiple = False, False, None
         self.lbl = ttk.Label(parent, text=label)
         self.lbl.grid(row=row, column=0, sticky="e", padx=(24, 6), pady=1)
         self.scale = ttk.Scale(parent, from_=lo, to=hi, orient="horizontal", length=240,
@@ -622,7 +1148,7 @@ class ValueControl:
         if self.ghost:
             self._ink()
         v = self._parse()
-        ok = v is not None and self.lo - 1e-9 <= v <= self.hi + 1e-9
+        ok = self._ok(v)
         self.entry.configure(bg=OK_BG if ok or not self.var.get().strip() else BAD_BG)
         if ok:
             self._set_scale(v)
@@ -674,11 +1200,69 @@ class ValueControl:
         return self._parse()
 
     def valid(self):
-        v = self.value()
-        return v is not None and self.lo - 1e-9 <= v <= self.hi + 1e-9
+        return self._ok(self.value())
+
+    def _ok(self, v):
+        """in range, and a whole multiple of `multiple` when set (the pool sizes: steps of 64)"""
+        return v is not None and self.lo - 1e-9 <= v <= self.hi + 1e-9 and \
+            (not self.multiple or abs(v / self.multiple - round(v / self.multiple)) < 1e-9)
 
 
 # ---------------------------------------------------------------- the window
+class ChangedBox:
+    """The "Changed:" list (player 2026-11-28): where the Log used to be (bottom left), 3 per row - 1 on the left, 2 in
+    the centre, 3 on the right - and rows go DOWN (it scrolls when long), so it never widens or grows the window.
+    cget("text") gives the plain text, like the Label it replaced (the panel checks read it)."""
+
+    def __init__(self, parent, title=None):
+        self.text, self.items, self.title = "", [], title
+        self.t = tk.Text(parent, height=8, width=1, wrap="none", font=("Segoe UI", 9), state="disabled",
+                         relief="flat", borderwidth=0, highlightthickness=0, cursor="arrow", padx=6, pady=4)
+        sb = ttk.Scrollbar(parent, command=self.t.yview)
+        self.t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.t.pack(fill="both", expand=True)
+        self.t.tag_configure("head", font=("Segoe UI", 9, "bold"))
+        self.t.tag_configure("none", font=("Segoe UI", 9, "italic"))
+        self.t.bind("<Configure>", self._tabs)
+        self._draw()
+
+    def _tabs(self, e=None):
+        w = self.t.winfo_width() - 2 * 6          # minus padx
+        if w > 40:
+            self.t.configure(tabs=(w // 3, "left", 2 * w // 3, "left"))   # 3 left-aligned columns
+
+    def cget(self, key):
+        return self.text if key == "text" else self.t.cget(key)
+
+    def set_items(self, items):
+        items = list(items)
+        if items == self.items:
+            return
+        self.items = items
+        rows = ["\t".join(f"{i + j + 1}. {x}" for j, x in enumerate(items[i:i + 3])) for i in range(0, len(items), 3)]
+        self.text = ("Changed:\n" + "\n".join(rows)) if items else ""
+        self._draw()
+
+    def _draw(self):
+        t = self.t
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        if self.text:
+            t.insert("end", self.text.partition("\n")[2])      # "Changed:" is the box's yellow title
+        else:
+            t.insert("end", "Nothing changed since the last Apply.", "none")
+        t.configure(state="disabled")
+
+    def theme(self, T):
+        self.t.configure(background=T["log_bg"], foreground=T["log_fg"])
+        self.t.tag_configure("head", foreground=T["warn"])
+        if self.title is not None:
+            self.title.configure(foreground=T["warn"], background=T["bg"] or ttk.Style(self.t).lookup(
+                "TLabelframe", "background") or "SystemButtonFace")
+        self.t.tag_configure("none", foreground=T["small"])
+
+
 class Panel(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -698,7 +1282,7 @@ class Panel(tk.Tk):
         self._styles()
         self._build()
         self.apply_theme()
-        self.load_saved()
+        self.load_saved(fresh=True)
         self.refresh_installed()
         self._fit_screen()
         threading.Thread(target=self._watch_game, daemon=True).start()
@@ -737,15 +1321,16 @@ class Panel(tk.Tk):
 
         nb = self.nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, **pad)
-        page1, tab2 = ttk.Frame(nb), ttk.Frame(nb)
-        page3, page4 = ttk.Frame(nb), ttk.Frame(nb)
-        nb.add(page1, text="  Settings  ")
-        nb.add(page3, text="  Gameplay  ")
-        nb.add(page4, text="  Night & lights  ")
-        nb.add(tab2, text="  What it looks like  ")
         self._scrollers = []
-        tab1, tab3, tab4 = (self._scroll_page(pg) for pg in (page1, page3, page4))
+        pages = {}
+        for title, _boxes in TABS:
+            pg = ttk.Frame(nb)
+            nb.add(pg, text=f"  {title}  ")
+            pages[title] = self._scroll_page(pg)
+        tab2 = ttk.Frame(nb)
+        nb.add(tab2, text="  What it looks like  ")
         self._build_pictures(tab2)
+        tab1 = pages[TABS[0][0]]
 
         # race routes
         rf = ttk.LabelFrame(tab1, text="Race routes")
@@ -756,43 +1341,75 @@ class Panel(tk.Tk):
         rb1.grid(row=0, column=0, columnspan=2, sticky="w", padx=6, pady=2)
         Tip(rb1, "Races use the original route generator, exactly like the unmodified game - "
                  "including its very rare weird route (a straight line over water).")
+        rbf = ttk.Radiobutton(rf, text="Stock routes + A* fix - the same races, without the old route bug",
+                              variable=self.race_mode, value="fix", command=self._changed)
+        rbf.grid(row=1, column=0, columnspan=2, sticky="w", padx=6, pady=2)
+        Tip(rbf, "Races, traffic and people use the original route generator with ONE change: the 2005 "
+                 "route-finder bug is fixed (racemod 'astarfix', the same fix every chaos level except 6 "
+                 "carries).\n\n"
+                 "The bug: when the route finder cannot reach its goal it leaves the LAST race's route in "
+                 "the buffer, so the next race line runs across the city to an old spot and back (the rare "
+                 "straight line over water). On the shipped map that almost never happens; on an edited "
+                 "map with unreachable red boxes (tool 9 islands, cliff roads) it can happen much more often, "
+                 "and a long race can then overflow the route buffer.\n\n"
+                 "With the fix the routes are the same as stock wherever stock works (checked on the "
+                 "game's own code). Recommended with 'AI follows my links'.")
         rb2 = ttk.Radiobutton(rf, text="Chaos:", variable=self.race_mode, value="chaos",
                               command=self._changed)
-        rb2.grid(row=1, column=0, sticky="w", padx=6, pady=2)
+        rb2.grid(row=2, column=0, sticky="w", padx=6, pady=2)
         levels_tip = ("Our 'cursed' race generator: routes can U-turn, loop back on themselves and "
                       "vary wildly in length. Pick how wild:\n\n"
                       + "\n".join(f"{n}  {t}" for n, t in LEVEL_TIPS.items()))
         Tip(rb2, levels_tip)
         self.levels = [f"{n} - {v[0]}" for n, v in racemod.LEVELS.items()]
         self.level_box = ttk.Combobox(rf, values=self.levels, state="readonly", width=46)
-        self.level_box.grid(row=1, column=1, sticky="w", pady=2)
+        self.level_box.grid(row=2, column=1, sticky="w", pady=2)
         self.level_box.bind("<<ComboboxSelected>>",
                             lambda e: (self.race_mode.set("chaos"), self._changed()))
         Tip(self.level_box, levels_tip)
 
-        # extras
-        ef = ttk.LabelFrame(tab1, text="Extras")
-        ef.pack(fill="x", **pad)
-        self._extra_rows(ef, [n for n in racemod.EXTRAS if n not in STAGE2 + NIGHT_TAB])
-        self._build_calc(tab1)
-        s2 = ttk.LabelFrame(tab3, text="Gameplay extras")
-        s2.pack(fill="x", **pad)
-        self._extra_rows(s2, [n for n in racemod.EXTRAS if n in STAGE2])
-        nf = ttk.LabelFrame(tab4, text="Night and headlights (Stage 2 #9 - what you tuned live with Night Mode, built into game.exe)")
-        nf.pack(fill="x", **pad)
-        self._extra_rows(nf, [n for n in racemod.EXTRAS if n in NIGHT_TAB])
-        ttk.Label(tab4, style="Small.TLabel", wraplength=900, justify="left",
+        # extras, tab by tab
+        placed = {n for _t, boxes in TABS for _b, names in boxes for n in names}
+        other = [n for n in racemod.EXTRAS if n not in placed]
+        for title, boxes in TABS:
+            page = pages[title]
+            if other and title == TABS[0][0]:
+                boxes = boxes + (("Other extras", tuple(other)),)
+            for box, names in boxes:
+                bf = ttk.LabelFrame(page, text=box)
+                bf.pack(fill="x", **pad)
+                self._extra_rows(bf, az([n for n in names if n in racemod.EXTRAS]))
+                if box == "World and water":
+                    world_box = bf
+        self._build_calc(pages["Screen"])
+        # the 4 distance sliders (2026-11-28; built by `view`, which stays ticked): where they belong, not under traffic
+        vb = ttk.LabelFrame(pages["Screen"], text="View distance")
+        vb.pack(fill="x", **pad)
+        vf = ttk.Frame(vb)
+        vf.pack(fill="x", padx=6, pady=3)
+        self._valued_row(vf, "viewdist")
+        r0 = world_box.grid_size()[1]          # the 3 collision sliders at the bottom of "World and water" (player 11-28)
+        ttk.Label(world_box, text="Solid around you (collision distances):",
+                  font=("Segoe UI", 10, "bold")).grid(
+            row=r0, column=0, columnspan=3, sticky="w", padx=6, pady=(8, 0))
+        sf = ttk.Frame(world_box)
+        sf.grid(row=r0 + 1, column=0, columnspan=3, sticky="w", padx=6, pady=(0, 4))
+        for i, n in enumerate(("physstatic", "physcars", "physlamps")):
+            self._valued_row(sf, n, i)
+        ttk.Label(pages["Lighting"], style="Small.TLabel", wraplength=900, justify="left",
                   text="Tick what you want and press Apply - then Night Mode (live).bat is not needed any more "
-                       "(the live Headlight Sliders still work on top while the game runs). All four were "
+                       "(the live Headlight Sliders still work on top while the game runs). All of them were "
                        "checked in the emulator against the game's own code; the headlight code itself is the "
                        "live v15c you played with. The headlight shader compiles when the first night frame "
                        "is drawn, so the very first night frame can stutter for a moment."
                   ).pack(fill="x", padx=12, pady=4)
-        ttk.Label(tab3, style="Small.TLabel", wraplength=900, justify="left",
-                  text="Everything here is OFF until you tick it and press Apply. Each one was tested in "
-                       "an emulator against the game's own code, but not yet in a real drive - so try "
-                       "them one at a time. Untick + Apply puts it back exactly as before."
-                  ).pack(fill="x", padx=12, pady=4)
+        self._build_realtime(pages["Real-Time"])
+        for title in (t for t, _b in TABS if t not in ("Lighting", "Real-Time")):
+            ttk.Label(pages[title], style="Small.TLabel", wraplength=900, justify="left",
+                      text="Every extra is OFF until you tick it and press Apply. Each one was tested in an "
+                           "emulator against the game's own code first - try new ones one at a time. Untick + "
+                           "Apply puts it back exactly as before."
+                      ).pack(fill="x", padx=12, pady=4)
         self._build_actions(pad)
 
     def _scroll_page(self, page):
@@ -819,26 +1436,67 @@ class Panel(tk.Tk):
         self._scrollers.append((c, inner))
         return inner
 
+    def _snap_work(self):
+        """Once shown: move/size so the VISIBLE frame is exactly the work area (corrects the first guess)."""
+        vis, outer = self._frame_rects()
+        if vis is None:
+            return
+        wl, wtop, wr, wb = self._work_area()
+        dw, dh = (wr - wl) - (vis[2] - vis[0]), (wb - wtop) - (vis[3] - vis[1])
+        dx, dy = wl - vis[0], wtop - vis[1]
+        if dw or dh or dx or dy:
+            self.geometry(f"{self.winfo_width() + dw}x{self.winfo_height() + dh}+{outer[0] + dx}+{outer[1] + dy}")
+
     def _wheel(self, e):
         w = self.winfo_containing(e.x_root, e.y_root)
         for c, inner in self._scrollers:
             if w is not None and str(w).startswith(str(c)) and inner.winfo_reqheight() > c.winfo_height():
                 c.yview_scroll(-3 if e.delta > 0 else 3, "units")
 
+    def _work_area(self):
+        """The screen minus the taskbar (Windows' work area), in real pixels."""
+        r = wt.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):     # SPI_GETWORKAREA
+            return r.left, r.top, r.right, r.bottom
+        return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight() - 48
+
+    def _frame_rects(self):
+        """(visible frame, outer window) rectangles: Windows 10/11 windows have invisible borders, the visible
+        frame is DWM's extended frame bounds. None, None if not measurable."""
+        try:
+            hwnd = int(self.wm_frame(), 16)
+            o, v = wt.RECT(), wt.RECT()
+            ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(o))
+            if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(v), ctypes.sizeof(v)) != 0:
+                v = o
+            return (v.left, v.top, v.right, v.bottom), (o.left, o.top, o.right, o.bottom)
+        except Exception:
+            return None, None
+
     def _fit_screen(self):
-        """Size the scrolling tabs so the whole window (Apply, Tools and Log included) fits above the
-        taskbar, then put the window where all of it is visible."""
-        self.update_idletasks()
-        need = max(inner.winfo_reqheight() for _, inner in self._scrollers)
+        """Fill the work area EXACTLY (player 11-28: "fit perfectly for this 1080p screen and aware of the taskbar"):
+        the left side keeps its width, the Log on the right takes the rest, the tabs scroll to fit the height."""
+        self.update()                                    # shown: the real frame can be measured
+        wl, wtop, wr, wb = self._work_area()
+        vis, outer = self._frame_rects()
+        cw, ch = self.winfo_width(), self.winfo_height()
+        if vis is None or cw <= 1:
+            nc_w, nc_h, ox, oy = 2, 32, 0, 0             # a guess; _snap_work corrects it
+        else:
+            nc_w, nc_h = (vis[2] - vis[0]) - cw, (vis[3] - vis[1]) - ch
+            ox, oy = vis[0] - outer[0], vis[1] - outer[1]
+        W, H = (wr - wl) - nc_w, (wb - wtop) - nc_h
         other = self.winfo_reqheight() - max(self.nametowidget(t).winfo_reqheight() for t in self.nb.tabs())
-        sh = self.winfo_screenheight()
-        h = max(220, min(need, sh - 100 - other))        # 100: taskbar + title bar + a little air
+        h = max(220, H - other)
         for c, _ in self._scrollers:
             c.configure(height=h)
         self.update_idletasks()
-        x = max(0, (self.winfo_screenwidth() - self.winfo_reqwidth()) // 2)
-        y = max(0, (sh - 60 - self.winfo_reqheight()) // 2)
-        self.geometry(f"+{x}+{y}")
+        over = self.winfo_reqheight() - H                # never taller than the work area
+        if over > 0:
+            for c, _ in self._scrollers:
+                c.configure(height=max(220, h - over))
+        self.geometry(f"{W}x{H}+{wl - ox}+{wtop - oy}")
+        self.after(300, self._snap_work)
         self.bind_all("<MouseWheel>", self._wheel)
         self.unbind_class("TCombobox", "<MouseWheel>")   # scrolling over a dropdown must not change it
 
@@ -847,6 +1505,14 @@ class Panel(tk.Tk):
         r = 0
         for name in names:
             title, short, long = EXTRA.get(name, (name, "", ""))
+            if name in RADIO_ROWS:
+                self._radio_row(ef, r, name, title, short, long)
+                r += 1
+                continue
+            if name in MASK_ROWS:
+                self._mask_row(ef, r, name, title, short, long)
+                r += 1
+                continue
             v = tk.BooleanVar()
             self.check[name] = v
             cb = self.cbs[name] = ttk.Checkbutton(ef, text=title, variable=v, style="Name.TCheckbutton",
@@ -862,7 +1528,7 @@ class Panel(tk.Tk):
                     "extra is in game.exe, but built with different settings than the saved ones.")
             self.inst[name] = il
             r += 1
-            if name in ("panini", "fixedstep", "carsounds") or name in VALUE_ROWS:
+            if name in ("panini", "fixedstep", "carsounds") or name in VALUE_ROWS or name in SUB_ROWS:
                 sub = ttk.Frame(ef)
                 sub.grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 3))
                 if name == "panini":
@@ -872,16 +1538,71 @@ class Panel(tk.Tk):
                 elif name == "carsounds":
                     self._carsound_rows(sub)
                 else:
-                    self._valued_row(sub, name)
+                    if name in VALUE_ROWS:
+                        self._valued_row(sub, name)
+                    for i, extra in enumerate(SUB_ROWS.get(name, ()), 1):
+                        self._valued_row(sub, extra, i)
                 r += 1
 
-    def _valued_row(self, f, name):
+    def _radio_row(self, ef, r, name, title, short, long):
+        v = tk.BooleanVar()
+        self.check[name] = v
+        ctl = self.v_extra[name] = RadioControl(v, RADIO_ROWS[name], self._changed)
+        f = self.cbs[name] = ttk.Frame(ef)          # the row's widget, as a tick box is for the others
+        f.grid(row=r, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+        lbl = ttk.Label(f, text=title + ":")
+        lbl.pack(side="left", padx=(0, 8))
+        ctl.lbl = lbl
+        Tip(lbl, long)
+        for text, mode, tip in RADIO_ROWS[name]:
+            rb = ttk.Radiobutton(f, text=text, variable=ctl.var, value="off" if mode is None else str(mode),
+                                 command=ctl.picked)
+            rb.pack(side="left", padx=(0, 10))
+            Tip(rb, tip + "\n\n" + long)
+        dl = ttk.Label(f, text=short, style="Small.TLabel")
+        dl.pack(side="left", padx=(6, 0))
+        Tip(dl, long)
+        il = ttk.Label(ef, text="", style="Small.TLabel", width=24)
+        il.grid(row=r, column=2, sticky="e", padx=6, pady=(3, 0))
+        Tip(il, "What the installed game.exe has right now.")
+        self.inst[name] = il
+
+    def _mask_row(self, ef, r, name, title, short, long):
+        v = tk.BooleanVar()
+        self.check[name] = v
+        ctl = self.v_extra[name] = MaskControl(v, MASK_ROWS[name], MASK_STOCK[name], self._changed)
+        f = self.cbs[name] = ttk.Frame(ef)          # the row's widget, as a tick box is for the others
+        f.grid(row=r, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+        lbl = ttk.Label(f, text=title + ":")
+        lbl.pack(side="left", padx=(0, 8))
+        ctl.lbl = lbl
+        Tip(lbl, long)
+        ctl.boxes = []
+        for text, bit, tip, ready in MASK_ROWS[name]:
+            cb = ttk.Checkbutton(f, text=text, variable=ctl.vars[bit], command=ctl.picked)
+            if not ready:
+                cb.state(["disabled"])
+            cb.pack(side="left", padx=(0, 10))
+            Tip(cb, tip + "\n\n" + long)
+            ctl.boxes.append(cb)
+        dl = ttk.Label(f, text=short, style="Small.TLabel")
+        dl.pack(side="left", padx=(6, 0))
+        Tip(dl, long)
+        il = ttk.Label(ef, text="", style="Small.TLabel", width=24)
+        il.grid(row=r, column=2, sticky="e", padx=6, pady=(3, 0))
+        Tip(il, "What the installed game.exe has right now.")
+        self.inst[name] = il
+        ctl._show()
+
+    def _valued_row(self, f, name, row=0):
         key, setter, cur, unit, (lo, hi), dflt = racemod.VALUED[name]
         label, step, fmt = VALUE_ROWS[name]
         f.columnconfigure(0, minsize=150)
         unit = {"m/s2": "m/s\u00b2", "m": "metres", "cars": "police cars", "h": "o'clock"}.get(unit, unit)
-        self.v_extra[name] = ValueControl(f, 0, label, lo, hi, step, fmt, dflt, unit,
+        self.v_extra[name] = ValueControl(f, row, label, lo, hi, step, fmt, dflt, unit,
                                           VALUE_TIPS[name], self._changed)
+        if name in ("tmpool", "blpool"):
+            self.v_extra[name].multiple = 64       # racemod.set_pools refuses anything else
 
     def _build_actions(self, pad):
         # actions
@@ -892,9 +1613,8 @@ class Panel(tk.Tk):
         self.apply_btn.pack(side="left")
         Tip(self.apply_btn, "Rebuilds game.exe from the clean original with everything ticked above "
                             "and these values. The game must be closed. It takes a few seconds; the "
-                            "log below says when it's done. Your settings are saved only if it worked.")
-        self.dirty_lbl = tk.Label(af, text="", font=("Segoe UI", 9, "bold"), fg=self.T["warn"])
-        self.dirty_lbl.pack(side="left", padx=10)
+                            "Log on the right says when it's done. Your settings are saved only if it worked.")
+        self._dirty_full = ""
         for text, cmd, tip in (
                 ("Restore stock game...", self.restore,
                  "Puts back the original, unmodified game.exe: no extras, stock race routes. Your "
@@ -915,6 +1635,8 @@ class Panel(tk.Tk):
         tf = ttk.LabelFrame(self, text="Tools")
         tf.pack(fill="x", **pad)
         for text, cmd, tip in (
+                ("Start the game", lambda: self.start_exe(racemod.GAME, "the game"),
+                 "Starts City Racing RE with everything applied, the same as its desktop shortcut."),
                 ("Car Tuner", lambda: self.launch("cartuner.py"),
                  "Opens the Car Tuner: edit car stats like engine power, speed, grip and weight. It "
                  "edits the car data, not game.exe, so it works together with everything here."),
@@ -935,10 +1657,36 @@ class Panel(tk.Tk):
             b.pack(side="left", padx=4, pady=4)
             Tip(b, tip)
 
-        # log
+        wf = ttk.LabelFrame(self, text="World Editor")
+        wf.pack(fill="x", **pad)
+        for text, cmd, tip in (
+                ("Start World Editor", lambda: self.start_exe(EDITOR_EXE, "the World Editor"),
+                 "Starts the in-game World Editor, in its own copy of the game: place asphalt and dirt roads, "
+                 "walkways, buildings, paint the ground. Nothing there reaches your game until you press Apply world edits."),
+                ("Apply world edits to the game", self.world_apply,
+                 "Brings what you saved in the World Editor into your game: roads, bridges, routes, buildings, "
+                 "objects, ground paint and the shape of the ground. Close the game and the editor first. Makes a backup first, your "
+                 "car stats and your lines from the Map Editor stay. Press it again after more editing."),
+                ("Preview (no write)", lambda: self.run_racemod(["status"], "world edits preview", script="worldlayer.py"),
+                 "Tells you how much would change. Writes nothing, so it works while playing."),
+                ("Restore original world...", self.world_restore,
+                 "Puts the original map back into your game. Asks first. The work saved in the World "
+                 "Editor stays there, so Apply brings it all back.")):
+            b = ttk.Button(wf, text=text, command=cmd)
+            b.pack(side="left", padx=4, pady=4)
+            Tip(b, tip)
+
+        # where the Log was: what you changed and haven't applied yet (player 11-28)
+        ct = tk.Label(self, text="Changed:", font=("Segoe UI", 9, "bold"))
+        cf = ttk.LabelFrame(self, labelwidget=ct)
+        cf.pack(fill="both", expand=True, **pad)
+        self.dirty_lbl = ChangedBox(cf, ct)
+        Tip(self.dirty_lbl.t, "What you changed in this window but haven't applied yet. Apply builds it into game.exe; "
+                              "Undo changes throws it away.")
+        # the Log: its own column on the right, taking all the width that is left (player 11-28)
         lf = ttk.LabelFrame(self, text="Log")
-        lf.pack(fill="both", expand=True, **pad)
-        self.log = tk.Text(lf, height=8, wrap="word", font=("Consolas", 9), state="disabled",
+        lf.pack(side="right", fill="both", expand=True, before=self.nb, padx=(0, 8), pady=3)
+        self.log = tk.Text(lf, height=8, width=30, wrap="word", font=("Consolas", 9), state="disabled",
                            background="#fbfbfb")
         sb = ttk.Scrollbar(lf, command=self.log.yview)
         self.log.configure(yscrollcommand=sb.set)
@@ -961,6 +1709,9 @@ class Panel(tk.Tk):
         lo, hi = panini.LIMITS["chase"]
         self.v_chase = ValueControl(f, 3, "Chase camera", lo, hi, 0.01, "%.2f", d["chase"], "x",
                                     VALUE_TIPS["chase"], self._changed)
+        lo, hi = panini.LIMITS["arrow"]
+        self.v_arrow = ValueControl(f, 4, "Race arrow height", lo, hi, 1, "%.0f", d["arrow"], "%",
+                                    VALUE_TIPS["arrow"], self._changed)
 
     def _fixed_rows(self, f):
         lo, hi = racemod.FIXED_HZ_RANGE
@@ -1022,7 +1773,7 @@ class Panel(tk.Tk):
 
     def _values(self):
         return {"fov": self.v_fov, "vfov": self.v_vfov, "scale": self.v_scale, "chase": self.v_chase,
-                "hz": self.v_hz, **self.v_extra}
+                "arrow": self.v_arrow, "hz": self.v_hz, **self.v_extra}
 
     # ---------- sharpness calculator (Settings tab, under the extras)
     def _build_calc(self, parent):
@@ -1049,7 +1800,11 @@ class Panel(tk.Tk):
                 "(like playing at a lower resolution). 1:1 or less = pin-sharp.",
                 "At the far left and right the lens squeezes a lot of the drawn image into each screen pixel. "
                 "The smoothing filter reads up to 8 points per pixel; if a pixel covers more than 8 drawn "
-                "pixels, fine details at the edges can shimmer a little when you move.")
+                "pixels, fine details at the edges can shimmer a little when you move.",
+                "The lens's shape (2026-11-14, the 'sad car' fix): up-and-down lines AND lines across your view "
+                "stay straight in the middle - your own car's bumper and lights too. From 30 degrees to the side "
+                "the lens fades to plain Panini (evening fix: buildings at the edges no longer fill the screen "
+                "top to bottom), so near the far sides lines bend a little and things look wider.")
         for t in tips:
             lb = ttk.Label(cf, text="", wraplength=820, justify="left")
             lb.pack(fill="x", padx=6, pady=1)
@@ -1114,6 +1869,18 @@ class Panel(tk.Tk):
             text=f"Far left/right edges: {edge:.1f} drawn pixels squeezed into each screen pixel - "
                  + ("clean (the filter covers up to 8)." if edge <= 8.05 else
                     "more than the filter's 8 reads: tiny details at the edges may shimmer a little."))
+        mid_az = math.radians(min(60.0, fov / 2))
+        straight = panini.PANINI_SQUEEZE == "hard"
+        edge_h = 2 * math.degrees(math.atan(panini.vfactor(0.5, p) * math.tan(p["phi"]) / (16 / 9)
+                                            * math.cos(p["phi"])))
+        self.calc_lines[3].configure(
+            text="Lens shape: " + (f"straight up-and-down AND across lines in the middle, fading to plain Panini "
+                                   f"from {panini.PANINI_EDGE_FROM:g} deg out (the far edge shows {edge_h:.0f} deg "
+                                   f"of height)" if straight else
+                                   "straight up-and-down lines; lines across your view bend a little")
+                 + f". On the eye line things look {panini.eye_line_wide(mid_az, p):.2f}x wider than tall at "
+                   f"{math.degrees(mid_az):.0f} deg to the side and {panini.eye_line_wide(p['phi'], p):.2f}x at the far "
+                   f"edge (plain Panini: {panini.eye_line_wide(p['phi'], p, 0.0):.2f}x).")
         lo, hi = panini.LIMITS["scale"]
         need = math.ceil(ratio * 20 - 1e-9) / 20                       # up to the slider's 0.05 steps
         if up > 1.005 and need <= hi:
@@ -1156,8 +1923,9 @@ class Panel(tk.Tk):
                  "picture is stretched about 18% sideways (a mistake in the original game's maths)."),
                 ("yours", "Your lens",
                  "The same street with your settings. With Panini on you see much wider, and "
-                 "up-and-down lines (building edges, lamp posts) stay straight. Lines crossing your "
-                 "view bend a little - that's the price of seeing so wide without stretched edges."))):
+                 "up-and-down lines (building edges, lamp posts) and lines across your view (your car's "
+                 "bumper, a crossing road) stay straight. Lines running away from you bend a little near "
+                 "the far sides - that's the price of seeing so wide without stretched edges."))):
             f = ttk.Frame(tab)
             f.grid(row=0, column=col, padx=6, pady=(6, 2), sticky="n")
             lbl = ttk.Label(f, text=title, font=("Segoe UI", 9, "bold"))
@@ -1173,7 +1941,7 @@ class Panel(tk.Tk):
         self.dist.pack()
         Tip(self.dist, "Seen from above, you are the dot at the bottom. Each ring is how far something "
                        "reaches. The scale shrinks further out so near and far both fit. Colours = with "
-                       "'See further' on; grey = the original game.")
+                       "'Traffic Behavior' on; grey = the original game.")
         f = ttk.Frame(tab)
         f.grid(row=1, column=1, padx=6, pady=(4, 6), sticky="n")
         ttk.Label(f, text="Physics steps vs frames (0.1 s of play)",
@@ -1285,9 +2053,8 @@ class Panel(tk.Tk):
         self.configure(background=root_bg)
         GHOST, INK, BAD_BG, OK_BG = T["ghost"], T["ink"], T["bad_bg"], T["field"]
         TIP_COLOURS[:] = [T["tip_bg"], T["tip_fg"]]
-        for w in (self.game_lbl, self.dirty_lbl):
-            w.configure(background=root_bg)
-        self.dirty_lbl.configure(fg=T["warn"])
+        self.game_lbl.configure(background=root_bg)
+        self.dirty_lbl.theme(T)
         if self.running is not None:
             self.game_lbl.configure(fg=T["bad"] if self.running else T["good"])
         self.log.configure(background=T["log_bg"], foreground=T["log_fg"], insertbackground=T["log_fg"])
@@ -1352,13 +2119,12 @@ class Panel(tk.Tk):
                 return W / 2 + (x / z) / th * W / 2, H / 2 - (y / z) / tv * H / 2
         else:
             fov, d = pan
-            sc = (W / 2) / panini.params(fov, d)["xe"]
+            pp = panini.params(fov, d)
+            sc = (W / 2) / pp["xe"]
 
-            def proj(x, y, z):
-                phi = math.atan2(x, z)
-                dist = math.hypot(x, z)
-                S = (d + 1) / (d + math.cos(phi))
-                return W / 2 + S * math.sin(phi) * sc, H / 2 - S * (y / dist) * sc
+            def proj(x, y, z):                     # the installed lens (squeeze + edge blend): panini.project
+                X, Y = panini.project(x, y, max(z, 0.05), pp)
+                return W / 2 + X * sc, H / 2 - Y * sc
 
         def outline(pts, n=16):
             out = []
@@ -1427,7 +2193,7 @@ class Panel(tk.Tk):
         c.create_text(cx, cy + 12, text="you", font=("Segoe UI", 8))
         x0, y = cx + R + 14, 8
         c.create_text(x0, y, anchor="nw", font=("Segoe UI", 8, "bold"),
-                      text="'See further' ON" if view_on else "'See further' OFF (stock)")
+                      text="'Traffic Behavior' ON" if view_on else "'Traffic Behavior' OFF (stock)")
         y += 18
         fmt = lambda a, b: f"{a:g}" if b is None else f"{a:g}-{b:g}"
         for name, a, b, sa, sb, colr in rows:
@@ -1494,8 +2260,9 @@ class Panel(tk.Tk):
         pan = dict(panini.DEFAULTS)
         pan.update({k: v for k, v in (s.get("panini") or {}).items() if k in pan})
         race = s.get("race") or []
-        return dict(extras=list(s.get("extras", [])), race=race,
-                    chaos=any(n not in ("astarfix",) for n in race),
+        chaos = any(n not in ("astarfix",) for n in race)
+        return dict(extras=list(s.get("extras", [])), known=list(s.get("known_extras", [])), race=race,
+                    chaos=chaos, fix=not chaos and "astarfix" in race,
                     chaos_race=s.get("chaos_race") or racemod.LEVELS[7][1],
                     hz=float(s.get("fixedstep_hz", racemod.FIXED_HZ_DEFAULT)), panini=pan,
                     vals={n: float(s.get(v[0], v[5])) for n, v in racemod.VALUED.items() if n in VALUE_ROWS},
@@ -1508,13 +2275,20 @@ class Panel(tk.Tk):
                 return n
         return None
 
-    def load_saved(self):
+    def load_saved(self, fresh=False):
+        """the saved settings into the widgets; fresh (the panel opening) also ticks DEFAULT_ON extras that no Apply
+        has seen yet - Undo / reload (fresh False) show the saved settings exactly"""
         sv = self.saved()
         self._loading = True
         for name, v in self.check.items():
             v.set(name in sv["extras"])
         self._ticks = {n for n in sv["extras"] if n in self.check}
-        self.race_mode.set("chaos" if sv["chaos"] else "stock")
+        # a NEW extra that should start ticked (player's choice when it was built): ticked until an Apply has seen it,
+        # then the saved ticks rule (unticked once = stays unticked). It shows as "changed, not applied yet".
+        for name in DEFAULT_ON if fresh else ():
+            if name in self.check and name not in sv["known"] and name not in sv["extras"]:
+                self.check[name].set(True)
+        self.race_mode.set("chaos" if sv["chaos"] else "fix" if sv["fix"] else "stock")
         chosen = sv["race"] if sv["chaos"] else sv["chaos_race"]
         lv = self._level_of(chosen)
         if lv is not None:
@@ -1531,6 +2305,7 @@ class Panel(tk.Tk):
         self.v_vfov.set(p["vfov"])
         self.v_scale.set(p["scale"])
         self.v_chase.set(p["chase"])
+        self.v_arrow.set(p["arrow"])
         self.v_hz.set(sv["hz"])
         for n, ctl in self.v_extra.items():
             ctl.set(sv["vals"][n])
@@ -1542,8 +2317,8 @@ class Panel(tk.Tk):
         self.draw_pictures()
 
     def config(self, dry=False):
-        if self.race_mode.get() == "stock":
-            race = "stock"
+        if self.race_mode.get() in ("stock", "fix"):
+            race = self.race_mode.get()
         else:
             sel = self.level_box.get()
             race = "chaos" if (self.custom_chaos and sel == self.custom_chaos) \
@@ -1551,7 +2326,7 @@ class Panel(tk.Tk):
         return {"extras": [n for n in racemod.EXTRAS if self.check[n].get()], "race": race,
                 "fixedstep_hz": self.v_hz.value(),
                 **{racemod.VALUED[n][0]: ctl.value() for n, ctl in self.v_extra.items()},
-                "panini": {k: self._values()[k].value() for k in ("fov", "vfov", "scale", "chase")},
+                "panini": {k: self._values()[k].value() for k in ("fov", "vfov", "scale", "chase", "arrow")},
                 "carsounds": self._cs_values(),
                 "dry_run": dry}
 
@@ -1565,9 +2340,13 @@ class Panel(tk.Tk):
         sv = self.saved()
         c = self.config()
         diffs = []
-        if set(c["extras"]) != set(sv["extras"]):
-            diffs.append("extras")
-        if (c["race"] == "stock") == sv["chaos"]:
+        # each changed row by its own label (player 2026-11-13: "extras" alone said nothing), in panel order
+        order = {n: k for k, n in enumerate(racemod.EXTRAS)}
+        flips = [f"{EXTRA[n][0] if n in EXTRA else n} {'on' if n in c['extras'] else 'off'}"
+                 for n in sorted(set(c["extras"]) ^ set(sv["extras"]), key=lambda n: order.get(n, 1 << 30))]
+        diffs += flips                       # all of them (player 11-28: the list wraps down, no "more" cap)
+        mode_saved = "chaos" if sv["chaos"] else "fix" if sv["fix"] else "stock"
+        if (c["race"] if c["race"] in ("stock", "fix") else "chaos") != mode_saved:
             diffs.append("race routes")
         elif c["race"].startswith("level:") and sv["chaos"]:
             if list(racemod.LEVELS[int(c["race"][6:])][1]) != list(sv["race"]):
@@ -1583,7 +2362,8 @@ class Panel(tk.Tk):
             diffs.append("Panini values")
         if c["carsounds"] != sv["carsounds"]:
             diffs.append("engine sounds")
-        self.dirty_lbl.configure(text=("changed, not applied yet: " + ", ".join(diffs)) if diffs else "")
+        self.dirty_lbl.set_items(diffs)
+        self._dirty_full = self.dirty_lbl.cget("text")
 
     def _links(self):
         """Keep the ticks the way Apply would build them, so what you see is what you get: ticking an
@@ -1636,7 +2416,53 @@ class Panel(tk.Tk):
     def _watch_game(self):
         while True:
             self.q.put(("game", game_running()))
+            try:
+                self.q.put(("rt_status", realtime.status_line(racemod.GAME)))
+            except Exception as e:      # never let the status line stop the game watcher
+                self.q.put(("rt_status", f"(status unavailable: {e})"))
             threading.Event().wait(2.0)
+
+    # ---------- the Real-Time tab (2026-11-28)
+    def _build_realtime(self, page):
+        pad = dict(padx=8, pady=3)
+        ttk.Label(page, style="Small.TLabel", wraplength=900, justify="left",
+                  text="Things that happen in the RUNNING game, right when you press them - no Apply, nothing saved, "
+                       "game.exe is not changed. They only touch your own car, the way the game itself does it."
+                  ).pack(fill="x", padx=12, pady=4)
+        box = ttk.LabelFrame(page, text="Your car")
+        box.pack(fill="x", **pad)
+        self.rt_btn = ttk.Button(box, text="Repair my car", command=self._repair_car)
+        self.rt_btn.grid(row=0, column=0, sticky="w", padx=6, pady=4)
+        Tip(self.rt_btn, "Repairs your car completely, as the Workshop does - free, and it works in the middle of a "
+                         "race.\n\n"
+                         "The game itself does the repair (its own Workshop repair: a short shower of sparks, about "
+                         "1 second): the dents come out of the body, the tyres and the engine are as new - a blown or "
+                         "limping engine runs again - and the car gets its full power back.\n\n"
+                         "Only while you are driving normally (not in a menu, not busted). Your steering and pedals "
+                         "keep working during the sparks.")
+        self.rt_status = ttk.Label(box, text="checking the game...")
+        self.rt_status.grid(row=0, column=1, sticky="w", padx=12)
+        Tip(self.rt_status, "Read from the running game every 2 seconds: your car's damage as the game counts it "
+                            "(body, tyres and engine together; the Workshop's repair bill grows with it).")
+        self.rt_log = ttk.Label(box, text="", style="Small.TLabel", wraplength=860, justify="left")
+        self.rt_log.grid(row=1, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 4))
+
+    def _repair_car(self):
+        if getattr(self, "_rt_busy", False):
+            return
+        self._rt_busy = True
+        self.rt_btn.configure(state="disabled")
+        self.rt_log.configure(text="Repairing...")
+
+        def work():
+            lines = []
+            ok = False
+            try:
+                ok = realtime.repair_player(racemod.GAME, say=lines.append)
+            except Exception as e:
+                lines.append(f"Repair failed: {e}")
+            self.q.put(("rt_done", (ok, " ".join(lines))))
+        threading.Thread(target=work, daemon=True).start()
 
     def _tick(self):
         blocked = self.running is not False or self.busy
@@ -1664,11 +2490,36 @@ class Panel(tk.Tk):
                     self.say(*val)
                 elif kind == "done":
                     self._finished(*val)
+                elif kind == "rt_status":
+                    if hasattr(self, "rt_status"):
+                        self.rt_status.configure(text=val)
+                elif kind == "rt_done":
+                    self._rt_busy = False
+                    self.rt_btn.configure(state="normal")
+                    self.rt_log.configure(text=val[1])
+                    self.say(f"[Real-Time] {val[1]}")
         except queue.Empty:
             pass
         self.after(50, self._pump)
 
-    def run_racemod(self, args, label, after=None):
+    def world_apply(self):
+        if self.running:
+            messagebox.showwarning("Close the game first", "The game or the World Editor is running. Close it first.")
+            return
+        self.run_racemod(["apply"], "apply world edits", script="worldlayer.py")
+
+    def world_restore(self):
+        if self.running:
+            messagebox.showwarning("Close the game first", "The game or the World Editor is running. Close it first.")
+            return
+        if messagebox.askyesno("Restore the original world?",
+                               "This puts the ORIGINAL map back in the game AND in the World Editor: your applied "
+                               "routes, roads, buildings, objects and ground paint leave both.\nLines drawn in the Map "
+                               "Editor since the first Apply go too.\nA backup of both is made first (backups folder)."
+                               "\n\nContinue?"):
+            self.run_racemod(["restore"], "restore original world", script="worldlayer.py")
+
+    def run_racemod(self, args, label, after=None, script="racemod.py"):
         if self.busy:
             return
         self.busy = True
@@ -1679,9 +2530,9 @@ class Panel(tk.Tk):
             patched = notes = 0
             rc = 1
             with open(LOGFILE, "a", encoding="utf-8") as lg:
-                lg.write(f"\n=== {label} {datetime.datetime.now()}  racemod.py {' '.join(args)}\n")
+                lg.write(f"\n=== {label} {datetime.datetime.now()}  {script} {' '.join(args)}\n")
                 try:
-                    p = subprocess.Popen([PY, "-u", os.path.join(HERE, "racemod.py")] + args, cwd=HERE,
+                    p = subprocess.Popen([PY, "-u", os.path.join(HERE, script)] + args, cwd=HERE,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                                          creationflags=NOWIN)
                 except OSError as e:
@@ -1697,8 +2548,8 @@ class Panel(tk.Tk):
                     if line.startswith("note: '"):
                         notes += 1
                         continue
-                    bad = any(w in line for w in ("REFUSED", "ABORT", "FAILED", "Traceback", "rror"))
-                    good = any(w in line for w in ("verification: OK", "IDENTICAL", "settings saved"))
+                    bad = any(w in line for w in ("REFUSED", "ABORT", "FAILED", "Traceback", "rror", "NOT RIGHT"))
+                    good = any(w in line for w in ("verification: OK", "IDENTICAL", "settings saved", "DONE:"))
                     self.q.put(("line", (line, "bad" if bad else "good" if good else None)))
                 rc = p.wait()
             if patched or notes:
@@ -1726,7 +2577,8 @@ class Panel(tk.Tk):
         bad = [c.lbl.cget("text") for c in self._values().values() if not c.valid()]
         if bad:
             messagebox.showerror("Check the values",
-                                 "These boxes hold something that isn't a number in range:\n\n- "
+                                 "These boxes hold something that isn't a number in range (the "
+                                 "tyre-mark and blood pools: steps of 64):\n\n- "
                                  + "\n- ".join(bad) + "\n\nEmpty a box to use its default.")
             return
         if not dry and self.running:
@@ -1748,6 +2600,22 @@ class Panel(tk.Tk):
                 "Your values (physics rate, Panini) stay remembered for next time.\n\nContinue?"):
             return
         self.run_racemod(["restore"], "restore stock game", after=self._reload)
+
+    def start_exe(self, path, what):
+        """Start a copy of the game straight from its exe: no console window (the .bat files leave one open
+        because Windows Terminal is set to keep windows after they end). Refuses while Apply is writing
+        game.exe, or when that copy already runs."""
+        if self.busy:
+            self.say(f"{what}: wait until the panel has finished.", "bad")
+            return
+        if game_running(path):
+            self.say(f"{what} is already running.", "bad")
+            return
+        try:
+            subprocess.Popen([path], cwd=os.path.dirname(path))
+            self.say(f"started {what}", "good")
+        except OSError as e:
+            messagebox.showerror("Could not start", f"{what}: {e}")
 
     def launch(self, script):
         exe = PYW if os.path.exists(PYW) else PY

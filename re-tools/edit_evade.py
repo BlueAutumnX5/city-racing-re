@@ -1,6 +1,5 @@
 """One-off edit (2026-10-04): the wanted meter's reach gets its own slider (player: "if it connected to
 Sharper Police slider, I can never evade, LMAO"). New valued extra `evade` (police_evade_m)."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import re
 
 
@@ -15,7 +14,7 @@ def edit(p, pairs):
     print("edited", p, "crlf =", crlf)
 
 
-W = crpaths.WORK
+W = r"D:\Projects Overflow\City Racing Work"
 edit(W + r"\racemod.py", [
     ('''# The same slider also sets the WANTED METER's reach (play test 2026-10-04: "it will inactive and reduce
 # the level if it was too far"): every frame''', '''# EVADE (own extra since 2026-10-04; first it shared the policeeyes slider and the player "can never

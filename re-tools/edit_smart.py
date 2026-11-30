@@ -1,7 +1,6 @@
 """One-off edit (2026-10-04): smartpolice extra (player: "the police behind doesn't follow the road, and
 just crash into a building ... sometimes overshoot the turn too" / "can you make them smart too")."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 crlf = b"\r\n" in raw
 t = raw.decode("utf-8").replace("\r\n", "\n")

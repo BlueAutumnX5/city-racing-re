@@ -1,10 +1,9 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 md = Cs(CS_ARCH_X86, CS_MODE_32)
-INST = crpaths.GAME_EXE
+INST = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
 bufs = {"pristine": open(racemod.BACKUP, "rb").read(), "installed": open(INST, "rb").read()}
 def off(buf, va):
     for s in racemod.sections(buf):

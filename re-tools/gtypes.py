@@ -1,6 +1,5 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, re
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 from crdis import data, va2raw, md
 import xmap
 m = xmap.load()

@@ -1,7 +1,6 @@
 """The race-setup function around the walker call, and the walker's start section."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 from crdis import *
 
 print("=== race setup 0x00440570 .. walker call ===")

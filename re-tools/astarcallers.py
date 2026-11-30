@@ -1,8 +1,7 @@
 """Every caller of A* (0x0042d260), the path builder (0x00431350) and the traffic route
 builder (0x004315e0), with the containing function and its string fingerprint."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import xmap
 m = xmap.load(); S = m["starts"]
 fn = lambda a: S[bisect.bisect_right(S, a) - 1]

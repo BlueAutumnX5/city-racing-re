@@ -1,0 +1,28 @@
+///////////////////////////////////////////////////////////
+// Static objects list                                   //
+///////////////////////////////////////////////////////////
+Object file name:               Data/Static/Buildings/LHouses/01/Main01.obj
+Object position:                946.3717,15.12440,-954.578
+Object orientation:             946.3714,15.12442,-854.579
+
+Object file name:               Data/Static/Buildings/Dwells/Dwell 04/Main-020_2.obj
+Object position:                936.2788,17.12714,-928.079
+Object orientation:             1019.132,17.12710,-872.085
+
+Object file name:               Data/Static/Buildings/Dwells/Dwell 04/Main-020_1.obj
+Object position:                892.0991,22.72256,-853.329
+Object orientation:             988.1181,22.72255,-825.394
+
+Object file name:               Data/Static/Nature/Stones/Main02S2.obj
+Object position:                883.2794,21.28025,-865.157
+Object orientation:             953.1356,21.28024,-793.602
+
+Object file name:               Data/Static/Custom/Custom~Custom~Bridges~Type-02~S130@100_100_39=fence@100_100_114@100_100_107.obj
+Object position:                908.9514,13.23892,-938.210
+Object orientation:             855.8664,21.20060,-853.840
+Object up direction:            0.391913,0.905786,0.161110
+Object file name:               Data/Static/Custom/Bridges~Type-04~S090@100_100_19=fence.obj
+Object position:                910.0631,14.25228,-953.945
+Object orientation:             878.5073,20.27994,-859.245
+Object up direction:            0.555678,0.820702,0.132927
+///////////////////////////////////////////////////////////

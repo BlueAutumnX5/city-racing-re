@@ -1,11 +1,10 @@
 """Per-level comparison of a game DDS against ddsmip.build() of its level 0."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import math, sys
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import crpak, ddsmip
 from PIL import ImageChops, ImageStat
 
-D = crpaths.STOCK_DATA
+D = r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\Data"
 
 
 def psnr_ch(a, b):

@@ -27,7 +27,6 @@ Index and count fields (Engine Sound ID, Effect Textures Num, ...) are never cor
 randomising those reads off the end of an array and crashes the game rather than glitching it.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import random
 import re
@@ -37,8 +36,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK_DATA = crpaths.STOCK_DATA
-LIVE_DATA = crpaths.LIVE_DATA
+STOCK_DATA = (r"D:\Projects Overflow\City Racing RE backups"
+              r"\2026-09-20_original-native\Data")
+LIVE_DATA = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data"
 
 ALL_CHANNELS = ("tex", "mesh", "cfg", "place")
 

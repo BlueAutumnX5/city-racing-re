@@ -1,9 +1,8 @@
 """Transitive call graph of the traffic route builder 0x004315e0: every direct call,
 every indirect call, every FS/absolute-global access, so the emulator can be trusted."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

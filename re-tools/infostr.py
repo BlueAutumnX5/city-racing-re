@@ -1,6 +1,5 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import xmap
 m = xmap.load()
 hits = {a: s for a, s in m["strings"].items() if "INFOSCREEN" in s.upper() or "SELFILLUM" in s.upper() or "InfoScreen" in s}

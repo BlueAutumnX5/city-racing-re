@@ -1,0 +1,11 @@
+exec(open("t2_bvh.py").read().split("W = pmap")[0])
+W = pmap(ST, "World")
+b = W["Data/Landscape/01_16/MeshShape.dat"]
+blob, verts, idx, h, nodes, subs, tail = parse(b)
+B = Bvh(verts, idx)
+print("file max", h["max"], "q", h["q"])
+print("mine max", B.mx, "q", B.q)
+print("file nodes", nodes)
+print("mine nodes", [(*nd[0], *nd[1], nd[2]) for nd in B.nodes[:B.cur]])
+print("subs", subs, B.subs)
+print(verts, idx)

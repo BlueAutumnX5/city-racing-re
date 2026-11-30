@@ -1,0 +1,17 @@
+[package]
+name = "crworld"
+version = "0.1.0"
+edition = "2021"
+description = "City Racing in-game world editor. Loaded only by the Editor copy (re-tools/viewerpatch.py), never by the RE install."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[profile.dev]
+panic = "unwind"

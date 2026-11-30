@@ -1,0 +1,3 @@
+# The game's folder has older C runtimes only: keep ours inside the DLL.
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

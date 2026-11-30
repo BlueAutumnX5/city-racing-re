@@ -1,6 +1,5 @@
 """One-off edit (2026-10-04): milkyway extra (Stage 2 #13). Player: "use the ESO photo ... make it toggleable"."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

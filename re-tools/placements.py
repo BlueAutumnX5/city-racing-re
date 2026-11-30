@@ -1,6 +1,5 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, re, glob, collections
-base = crpaths.work(r"extracted")
+base = r"D:\Projects Overflow\City Racing Work\extracted"
 files = glob.glob(base + r"\**\StaticObjects.obj", recursive=True)
 print(len(files), "StaticObjects.obj files; e.g.", files[:1])
 types = {}

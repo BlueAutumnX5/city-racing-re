@@ -1,6 +1,5 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, re, glob, collections
-base = crpaths.work(r"extracted\Objects\files")
+base = r"D:\Projects Overflow\City Racing Work\extracted\Objects\files"
 types = {}
 for f in glob.glob(base + r"\Data\**\*.obj", recursive=True):
     t = bytes(b ^ 0x80 for b in open(f, "rb").read()).decode("latin-1")

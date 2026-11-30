@@ -19,8 +19,8 @@ from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, U
 
 BASE = racemod.LEVELS[7][1] + ["slack", "dataslack", "rdataslack", "rdataexec", "glow", "racerfree",
                                "fadein", "spawnreach", "view", "overlay", "racers", "shadows", "modsect"]
-REC = 0x05900000                 # one splat record
-POOL = 0x05A00000                # up to BL_N x 0x178
+REC = 0x09900000                 # one splat record (above the game image even with 16384 strips: ends ~0x05F62000)
+POOL = 0x09A00000                # up to BL_N x 0x178
 fbits = lambda v: struct.unpack("<I", struct.pack("<f", v))[0]
 bitsf = lambda b: struct.unpack("<f", struct.pack("<I", b & 0xFFFFFFFF))[0]
 OK = []
@@ -76,7 +76,7 @@ def add(names, lives, free=None):
     hit = []
     mu.hook_add(1 << 2, lambda uc, a, sz, u: (hit.append(a), uc.emu_stop()) if a in (0x0041AF88, 0x0BADF00D)
                 else None)
-    mu.emu_start(0x0041AF30, 0xFFFFFFF0, count=20000)
+    mu.emu_start(0x0041AF30, 0xFFFFFFF0, count=20000 + 16 * len(lives))   # the full-pool scan: ~8 a record
     where = hit[0] if hit else None
     rec = mu.reg_read(UC_X86_REG_ESI) if where == 0x0041AF88 else None
     flags = [struct.unpack("<I", mu.mem_read(POOL + i * 0x178 + 0x174, 4))[0] for i in range(len(lives))]
@@ -109,8 +109,9 @@ def main():
     where, rec, eax, flags = add(BASE + MK, lives, free=300)
     check("with a free record it still takes the free one (stock path)",
           where == 0x0041AF88 and rec == POOL + 300 * 0x178 and sum(flags) == racemod.BL_N)
-    where, rec, eax, flags = add(BASE + MK, lives, free=900)
-    check("... also past the old 512 (record 900 free -> taken)", where == 0x0041AF88 and rec == POOL + 900 * 0x178)
+    late = racemod.BL_N - 5                     # past the old 512 whenever the pool is bigger than stock
+    where, rec, eax, flags = add(BASE + MK, lives, free=late)
+    check(f"... also a late record ({late} free -> taken)", where == 0x0041AF88 and rec == POOL + late * 0x178)
     print("3. a tyre-mark strip's life (the per-frame update 0x0041b3a0, intensity 4 = alpha 255)")
     for label, names, want in (("stock", BASE, [(5.0, 255), (8.0, 127), (9.9, 6), (10.1, None)]),
                                ("markskeep 60 min", BASE + MK,
@@ -166,8 +167,9 @@ def main():
     # count + 4 must stay under the cap (stock: 511 splats a frame, the 512th refused)
     stock = blood_append(BASE, 2044, racemod.BL_OLD)
     got = [blood_append(BASE + MK, n) for n in (2044, 4 * racemod.BL_N - 8, 4 * racemod.BL_N - 4)]
+    want = [racemod.BL_N > 512, True, False]    # 2044 is stock's last refused count: taken only by a bigger pool
     check(f"a frame takes 4 vertices a splat to {4 * racemod.BL_N - 4} (stock refused at 2044: {stock}): appends at "
-          f"2044 / {4 * racemod.BL_N - 8} / {4 * racemod.BL_N - 4} -> {got}", stock is False and got == [True, True, False])
+          f"2044 / {4 * racemod.BL_N - 8} / {4 * racemod.BL_N - 4} -> {got}", stock is False and got == want)
     print(f"\n{sum(OK)}/{len(OK)} checks passed")
     return 0 if all(OK) else 1
 
@@ -184,14 +186,15 @@ def old_layout_refs(names):
     for i in md.disasm(code, 0x00401000):
         for m in re.finditer(r"0x[0-9a-f]+", i.op_str):
             v = int(m.group(), 16)
-            if v in (0x025A18B0, racemod.BL_OLD) or (0x34300 <= v <= 0x36108 and v != 0x343FD) \
-                    or 0x2F000 <= v <= 0x2F01F:   # 0x343fd: the CRT rand multiplier; 0x2f0xx: the blood fields
+            # a pool left at its stock size (pool sliders) keeps its stock offsets legitimately
+            if v in (0x025A18B0, racemod.BL_OLD) or (0x34300 <= v <= 0x36108 and v != 0x343FD and racemod.TM_N != 64) \
+                    or (0x2F000 <= v <= 0x2F01F and racemod.BL_N != 512):   # 0x343fd: CRT rand; 0x2f0xx: blood
                 out.append(f"{i.address:#x} {i.mnemonic} {i.op_str}")
     return out
 
 
-OLDSTRIP = 0x05E00000
-WHEEL = 0x05E10000
+OLDSTRIP = 0x09E00000
+WHEEL = 0x09E10000
 
 
 def guard(names, dist):
@@ -237,7 +240,7 @@ def update_far(names):
     return struct.unpack("<I", mu.mem_read(st, 4))[0] == 0 and struct.unpack("<I", mu.mem_read(st + 0xD08, 4))[0] == 0
 
 
-STRIPS = 0x10000000                              # up to TM_N x 0xd0c (26 MB at 8192)
+STRIPS = 0x10000000                              # up to TM_N x 0xd0c (55 MB at 16384)
 
 
 def strip_alpha(names, age, dt=0.01):

@@ -1,9 +1,8 @@
 """Locate Direct3DCreate9's IAT slot, the function that calls it, and every
 D3DPRESENT_PARAMETERS-like store in that function and its neighbours."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, bisect
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 m = xmap.load(); S = m["starts"]; I = m["insns"]
 fn = lambda a: S[bisect.bisect_right(S, a) - 1]

@@ -1,6 +1,5 @@
 """One-off edit (2026-10-04): rayfast H3 - cache boxes computed the slow way (objects asleep in updateAabbs)."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

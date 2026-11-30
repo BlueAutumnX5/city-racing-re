@@ -1,8 +1,7 @@
 """One-off edit (2026-10-04): smartpolice corner check - near the car's end of the route, the incoming
 direction is the car's HEADING, not 'car position -> route point' (which made a fake U-turn whenever the
 car had driven past the nearest point: corner cap ~33-38 km/h = the play test's 'far police are slow')."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

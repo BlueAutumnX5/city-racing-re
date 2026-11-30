@@ -42,7 +42,7 @@ def build(names):
             for dep in deps:
                 if need in names and dep not in names:
                     names.append(dep)
-    names = [n for n in racemod.ORDER_FIRST if n in names] + [n for n in names if n not in racemod.ORDER_FIRST]
+    names = racemod.ordered(names)              # apply()'s order + companions (ORDER_LAST: carlimit, clheadlights ..)
     return racesim.build_exe(names)
 
 

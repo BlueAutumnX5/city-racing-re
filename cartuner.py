@@ -12,7 +12,6 @@ grid always equals the resulting game state, and Restore Stock is byte-exact.
 Run with:  pythonw cartuner.py      (no console window)
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import re
 import subprocess
@@ -22,9 +21,11 @@ from tkinter import ttk, messagebox
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
+import worldlayer
 
-STOCK_DATA = crpaths.STOCK_DATA
-LIVE_DATA = crpaths.LIVE_DATA
+STOCK_DATA = (r"D:\Projects Overflow\City Racing RE backups"
+              r"\2026-09-20_original-native\Data")
+LIVE_DATA = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data"
 
 # (config field name, short header, tooltip body)
 FIELDS = [
@@ -306,6 +307,7 @@ def write_cars(overrides):
                 touched = True
         out.append(crpak.xor80(text.encode("latin-1")) if touched else payload)
 
+    names, out = worldlayer.overlay(names, out)    # the World Editor's object lists stay in
     hdr, pak = crpak.build_archive(names, out)
     for ext, blob in (("hdr", hdr), ("pak", pak)):
         dst = os.path.join(LIVE_DATA, f"Objects.{ext}")
@@ -423,8 +425,8 @@ class App:
         b4.pack(side="right")
         Tooltip(b4, "Restore stock & save",
                 "Clears every override AND writes it to the game immediately, rebuilding "
-                "Objects.pak from the pristine backup. The result is byte-for-byte identical "
-                "to the original archive.")
+                "Objects.pak from the pristine backup. Car stats go back to byte-for-byte "
+                "original; buildings and objects you applied from the World Editor stay.")
         b3 = ttk.Button(bar, text="APPLY to game", command=self.on_apply)
         b3.pack(side="right", padx=6)
         Tooltip(b3, "APPLY to game",

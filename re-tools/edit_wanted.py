@@ -4,8 +4,7 @@ far ... I just want it to follow the Sharper Police slider too" -> policeeyes al
 meter's 60 m "chaser nearby" search (0x0043f848).
 (2) "it adds 2 wanted level when I crash onto pedestrian, and 3 into the police cars. Can you change it
 to 4, and 5?" -> new extra `wantedhits`."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 crlf = b"\r\n" in raw
 t = raw.decode("utf-8").replace("\r\n", "\n")

@@ -11,7 +11,6 @@ For each original: decode level 0, rebuild it "like" the original, then check
   - for information: how close our mips are to the ones the developers' 2005 tool made.
 Usage: texcheck.py [--verbose]
 """
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import io
 import math
 import os
@@ -22,7 +21,7 @@ import crpak
 import ddsmip
 from PIL import Image, ImageChops, ImageStat
 
-STOCK = crpaths.STOCK_DATA
+STOCK = r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\Data"
 VERBOSE = "--verbose" in sys.argv
 
 

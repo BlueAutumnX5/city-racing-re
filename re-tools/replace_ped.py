@@ -1,7 +1,6 @@
 """Replace the pedanchor section of racemod.py (between its header comment and the overlay
 comment) with a history note + the dataslack patch. Exact-text surgery with checks."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 src = open(p, encoding="utf-8").read()
 start = src.index("# ---- pedanchor: pedestrians keep the STOCK spawn anchor")
 end = src.index("# The developer overlay WITHOUT the `Debug out` flag")

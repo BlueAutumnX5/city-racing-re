@@ -2,10 +2,9 @@
    1. the global path buffer 0x02641980 (12-byte points) - what is the next referenced global?
    2. the car's route array [car+0x1ecc] - who else writes it, and with what counts?
 Also: what does 0x00431350 do with its 'max points' argument (the spawner passes 100)?"""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

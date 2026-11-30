@@ -1,8 +1,7 @@
 """Full resyncing sweep of .text: find `mov reg, [reg + 0x44030]` (the IDirect3D9 pointer)
 followed within 40 instructions by a vtable load/call at +0x40 (CreateDevice)."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, re
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 import racemod
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 buf = open(racemod.BACKUP, "rb").read()

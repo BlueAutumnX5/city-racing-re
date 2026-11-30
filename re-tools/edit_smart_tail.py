@@ -1,7 +1,6 @@
 """One-off edit (2026-10-04): smartpolice corner check reaches the end of the route (your end): points
 with fewer than SMART_BEND points before you use point 0 as the outgoing end (shorter chord)."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

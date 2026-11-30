@@ -1,9 +1,8 @@
 """READ-ONLY: chunk manager state. Map object 0x012d0ce0: +0x108/+0x10c grid, +0x124 chunk
 radius, +0x150 R (generate radius), +0x158 N*N part pointers, active list +0x1158 (1024),
 count +0x2158. Part: +0x10c distance, +0x53bc centre, +0x53c8 radius, +0x5330 collision body."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, math
-sys.path.insert(0, crpaths.WORK)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
 from livewatch import Proc, find_pid, CAMERA
 
 MAP = 0x012d0ce0

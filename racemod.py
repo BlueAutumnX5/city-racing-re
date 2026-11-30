@@ -70,9 +70,9 @@ USAGE
   racemod.py restore              byte-for-byte back to the original game.exe
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -80,9 +80,9 @@ import struct
 import subprocess
 import sys
 
-GAME = crpaths.GAME_EXE
-STOCK = crpaths.STOCK_EXE
-BACKUP = crpaths.RACEMOD_BACKUP
+GAME = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
+STOCK = r"D:\Projects Overflow\City Racing RE backups\2026-09-20_original-native\game.exe"
+BACKUP = r"D:\Projects Overflow\City Racing RE backups\game.exe.racemod-original"
 
 # A different full-period LCG. Hull-Dobell: increment odd, (multiplier-1) divisible by 4.
 NEW_MUL, NEW_ADD = 1664525, 1013904223
@@ -419,6 +419,46 @@ assert VIEW_DISTANCE % 200 == 0 and VIEW_DISTANCE >= 600
 # Traffic / non-chasing police are removed beyond this (from the camera's ground point /
 # the player's car). Module-level because `spawnreach` derives its limit from it.
 TRAFFIC_DESPAWN = 160.0
+# Three sliders since 2026-11-06 (player: spawn up to 1024, "separate sliders"), all for traffic only, racemod `view`:
+# SPAWN = the ring around the camera new cars start on. RENDER = where a car is gone: solid to RENDER - 10, faded out at RENDER
+# (body, wheels and lights together). DESPAWN = where a car is deleted. Police keep their own 140 / 160 / 200.
+# The real route builder works out to 1024 (trafficsim, tspawn: 99 % of attempts, no faults, longest route 567 points of the
+# ~2600 the buffer holds, one attempt ~10x the work of 140). Routes start within ~10 m of the ring, so the despawn line has to
+# stay DESPAWN_MARGIN beyond it or spawnreach refuses every car and the city empties: despawn_used() keeps that.
+# 60 cars is the 64-slot list's limit whatever the distances: a wider ring spreads them thinner.
+TRAFFIC_SPAWN = 140.0
+TRAFFIC_RENDER = 150.0
+# Traffic cars (player 2026-11-13: "make the sliders for traffic amounts too"): the spawner's target is
+# density x (Traffic x 4 + K) + 4 (0x00442da2; Game.ini Traffic=2 -> x 8); `view` sets K = TRAFFIC_CARS - 12, so a
+# fully dense place asks for TRAFFIC_CARS (your car included; race opponents come on top, racerfree). The 64-slot car
+# list caps it at 60 until that limit is raised.
+TRAFFIC_CARS = 60
+TRAFFIC_CARS_RANGE = (10, 252)                   # above 60 needs `carlimit` (the 64-slot list refuses the rest)
+POLICE_DESPAWN = 160.0
+SPAWN_RANGE = (60.0, 1024.0)
+DESPAWN_RANGE = (80.0, 1100.0)
+RENDER_RANGE = (60.0, 1100.0)
+# The player's distance sliders (asked 2026-11-26, built 2026-11-28): the RENDER distance is VIEW_DISTANCE above (multiples of
+# 200, Game.ini Distance = M/200 - 1), and three COLLISION distances around the camera - how far things still have a Bullet
+# body (beyond it a car drives through them; the game had 20 m for all of them):
+#   STATIC_PHYS  buildings (bldphys), the city blocks' chunk collision (chunkcol), trees + rocks (objphys)
+#   CAR_PHYS     traffic and racers' own bodies (carphys; police always have one, the game's own rule)
+#   LAMP_PHYS    streetlights AND loose objects (decorphys: GTYPE 0x400 lamp posts + 0x200 chairs, ramps, race
+#                billboards) - one group since the player's 2026-09-26 "make the loose objects the same as streetlights"
+# Defaults = the values used since 2026-09-26 (byte-identical builds). Bodies grow ~ distance^2: 250 m peaked at 1388 of the
+# 32766 the broadphase holds (physwatch 09-26); 600 m ~ 6x that.
+STATIC_PHYS = 250.0
+CAR_PHYS = 250.0
+LAMP_PHYS = 160.0
+PHYS_RANGE = (20.0, 600.0)
+VIEW_RANGE = (600.0, 2400.0)                     # 2400 = the whole 20 x 120 m map
+DESPAWN_MARGIN = 20.0
+
+
+def despawn_used():
+    return max(TRAFFIC_DESPAWN, TRAFFIC_SPAWN + DESPAWN_MARGIN)
+
+
 # Which object classes get the lamp view distance (fade 800 -> 1000 m instead of 200 -> 250).
 # GTYPE values are single bits (0x200 DECORS, 0x400 LAMPPOST), so one `test` covers both.
 # 0x600 = lamps + loose objects/race billboards (player 2026-09-26); 0x400 = lamps only.
@@ -441,7 +481,8 @@ def _view():
     # written by the per-car step 0x0043fbe0 for EVERY car type: traffic, police, racers).
     # Solid to FADE_START, gone at FADE_START + FADE_WIDTH. Used by the in-place fade edits
     # AND by `cardraw` below, so the body is always drawn exactly as far as the fade reaches.
-    FADE_START, FADE_WIDTH = 140.0, 10.0
+    FADE_WIDTH = 10.0
+    FADE_START = TRAFFIC_RENDER - FADE_WIDTH
     MASTER = VIEW_DISTANCE          # master view distance (in place at 0x00590414, below)
     STOCK = 600.0                   # stock master distance: scale for the stock-ratio caps
     GRASS = MASTER / 1000.0         # grass was tuned at view 1000 (x2 stock); scale from there
@@ -470,7 +511,7 @@ def _view():
     # V*0.5, end = V, V = Distance setting) and at device init by 0x0040f4b0 (master*0.5 / master);
     # both multiply by the SHARED 0.5 (0x005682f8) -> repointed to FOG_START / MASTER. The water
     # fog (0x0042a750, 0.2V -> 0.8V) is separate and unchanged.
-    FOG_START = 1200.0
+    FOG_START = min(1200.0, 0.75 * MASTER)       # 2026-11-28 render slider: never past the view itself (1200 at 1600)
     # Big BUILDING/BRIDGE objects faded V-125 -> V-75 (branch B of 0x00410bd0, shared 125/75 at
     # 0x00568eb8/0x00568ebc, rate 0.02 = 1/50), hidden while fog began at V/2. With fog starting
     # at 1200 they would visibly dissolve before the fog, so the fade moves to V-50 -> V: they
@@ -479,7 +520,7 @@ def _view():
     consts = [                      # key, value, what it replaces
         ("chunk",    MASTER, "chunk generation clamp (was 500)"),
         ("vdraw",    round(400.0 * MASTER / STOCK), "object/light draw cap (was 400 = 2/3 of 600)"),
-        ("vdetail",  round(100.0 * MASTER / STOCK), "direct-light / car-glow cap (was 100 = 1/6)"),
+        ("vdetail",  max(round(100.0 * MASTER / STOCK), TRAFFIC_RENDER), "direct-light / car-glow cap (was 100 = 1/6)"),
         # Traffic is CENTRED ON THE CAMERA (player's request 2026-09-24: "spawn everywhere
         # equally in the player's proximity, no matter where the camera faces"). Stock put the
         # spawn/despawn centre 60*0.4 = 24 ahead of the camera, the first build 48 ahead, so
@@ -492,8 +533,8 @@ def _view():
         # showed 33% of spawns dying within 0.5 s: the ring is centred on the nearest road
         # cell, so many cars landed 155-160 away, past the old despawn line. `fadein` makes
         # spawns inside the fade band (140 -> 150) appear smoothly.
-        ("despawn",   TRAFFIC_DESPAWN, "traffic despawn (was 60)"),
-        ("pdespawn",  TRAFFIC_DESPAWN, "police despawn (was 60)"),
+        ("despawn",   despawn_used(), "traffic despawn (was 60)"),
+        ("pdespawn",  POLICE_DESPAWN, "police despawn (was 60)"),
         ("ppursuit",  200.0, "police despawn while chasing (was 90)"),
         ("anchor",      0.0, "spawn centre offset (was 60; x0.4 = 24 ahead of camera)"),
         # A building exists physically only while its chunk's edge is within this of the
@@ -501,8 +542,8 @@ def _view():
         # player closed in the collision appeared around it and Bullet launched it skyward
         # (player report 2026-09-24). Police live to ~190 from the camera, traffic to ~170,
         # so 250 means collision never appears around a car already inside a building.
-        ("chunkcol",  250.0, "chunk building-collision radius (was 20)"),
-        ("objphys",   PHYS_RADIUS, "tree / rock physics radius (was 20; 60 until 2026-09-26)"),
+        ("chunkcol",  STATIC_PHYS, "chunk building-collision radius (was 20)"),
+        ("objphys",   STATIC_PHYS, "tree / rock physics radius (was 20; 60 until 2026-09-26)"),
         ("grass",     140.0 * GRASS, "grass fields drawn within (was 70, a shared constant)"),
         # CAR BODIES STOPPED AT 60 (found 2026-09-25 from the player's night screenshot + a
         # live read: cars 82-139 away with fade 1.00 and the visible flag set showed ONLY
@@ -560,9 +601,9 @@ def _view():
         #   BUILDING 0x100 on/off at 20; BRIDGE 0x80 at 20 or any car touching; DECORS/LAMPPOST
         #   at 20 or a car with a body touching (0x00442010). Trees and rocks (the field lists,
         #   0x0044e6b0 / 0x0044eb60 - list 2 IS the stones, Data/Static/Nature/Stones) use objphys.
-        ("carphys",   PHYS_RADIUS, "traffic/racer collision body within (was 20, 60 in states 3/4)"),
-        ("bldphys",   PHYS_RADIUS, "standalone building collision body within (was 20)"),
-        ("decorphys", LOOSE_PHYS,  "loose object/ramp/billboard/lamp collision within (was 20)"),
+        ("carphys",   CAR_PHYS, "traffic/racer collision body within (was 20, 60 in states 3/4)"),
+        ("bldphys",   STATIC_PHYS, "standalone building collision body within (was 20)"),
+        ("decorphys", LAMP_PHYS,  "loose object/ramp/billboard/lamp collision within (was 20)"),
     ]
     addr, block = {}, b""
     for i, (k, v, _) in enumerate(consts):
@@ -642,9 +683,9 @@ def _view():
         # they still fade in; the extra solid spawns are off to the sides.
         # Camera-centred spawning (player's numbers, 2026-09-24): solid to 140, fully faded
         # at 150, spawns at 150 (invisible), despawn 180.
-        (0x00569838, 39.0, FADE_START, "traffic fade start (fade now 140 -> 150)"),
+        (0x00569838, 39.0, FADE_START, f"traffic fade start (fade now {FADE_START:g} -> {TRAFFIC_RENDER:g})"),
         (0x00569834, 1 / 21, 1 / FADE_WIDTH, "traffic fade 1/width (21 -> 10)"),
-        (0x00569a58, 48.0, 140.0, "traffic spawn ring around the camera"),
+        (0x00569a58, 48.0, TRAFFIC_SPAWN, f"traffic spawn ring around the camera: {TRAFFIC_SPAWN:g}"),
         (0x00569a54, 54.0, 140.0, "police spawn ring around the player's car"),
         # Pedestrians follow the camera-centred anchor (see the pedestrians note below).
         # NB the shipped value is 30.000002 (0x41f00001), not 30.0 - the byte check caught it.
@@ -671,8 +712,8 @@ def _view():
         # includes slot 0 = the player's own car (so does the overlay's "Vehicles on area").
         # History: 30 (x2), 31 tried, 30, then 60 asked for 2026-09-24 together with
         # `racerfree` (opponents on top, clamped to the 64-slot list). Stock max 15.
-        (0x00442dab, struct.pack("<I", 3), struct.pack("<I", 48),
-         "traffic target: density*(Traffic*4+48)+4 -> max 60 (incl. your car)"),
+        (0x00442dab, struct.pack("<I", 3), struct.pack("<I", TRAFFIC_CARS - 12),
+         f"traffic target: density*(Traffic*4+{TRAFFIC_CARS - 12})+4 -> max {TRAFFIC_CARS} (incl. your car)"),
         # btAxisSweep3 maxHandles. Raised BEFORE any physics radius; release-build Bullet
         # corrupts itself when full instead of refusing.
         # 8192 until 2026-09-26; the collision radii (PHYS_RADIUS 250 for trees/rocks) can put
@@ -760,6 +801,60 @@ def _view_caves(addr):
 PATCHES["view"] = _view()
 
 
+def set_traffic(spawn=None, despawn=None, render=None, cars=None):
+    """(Re)build `view`, `spawnreach` and `trafspread` for the three traffic distances (metres) and the car count."""
+    global TRAFFIC_SPAWN, TRAFFIC_DESPAWN, TRAFFIC_RENDER, SPAWN_REACH, TRAFFIC_CARS
+    if cars is not None:
+        lo, hi = TRAFFIC_CARS_RANGE
+        if float(cars) != int(float(cars)) or not lo <= int(float(cars)) <= hi:
+            raise ValueError(f"traffic cars {cars} is not a whole number in {lo}..{hi}")
+        TRAFFIC_CARS = int(float(cars))
+    for v, (lo, hi), what in ((spawn, SPAWN_RANGE, "spawn"), (despawn, DESPAWN_RANGE, "despawn"), (render, RENDER_RANGE, "render")):
+        if v is not None and not lo <= float(v) <= hi:
+            raise ValueError(f"traffic {what} distance {v} m is outside {lo:g}..{hi:g}")
+    if spawn is not None:
+        TRAFFIC_SPAWN = float(spawn)
+    if despawn is not None:
+        TRAFFIC_DESPAWN = float(despawn)
+    if render is not None:
+        TRAFFIC_RENDER = float(render)
+    PATCHES["view"] = _view()
+    SPAWN_REACH = despawn_used() - 8.0
+    if "spawnreach" in PATCHES:
+        PATCHES["spawnreach"] = _spawnreach()
+    if "trafspread" in PATCHES:
+        PATCHES["trafspread"] = _trafspread()
+
+
+def set_view_distance(v):
+    """(Re)build `view` for the render distance (metres, a multiple of 200 in VIEW_RANGE): far plane, fog, chunks,
+    the object / light caps and Game.ini Distance all follow it (see VIEW_DISTANCE)."""
+    global VIEW_DISTANCE
+    lo, hi = VIEW_RANGE
+    v = float(v)
+    if not lo <= v <= hi or v % 200:
+        raise ValueError(f"render distance {v:g} m is not a multiple of 200 in {lo:g}..{hi:g}")
+    VIEW_DISTANCE = v
+    PATCHES["view"] = _view()
+
+
+def set_phys(static=None, cars=None, lamps=None):
+    """(Re)build `view` for the three collision distances (metres, PHYS_RANGE): static things, cars, streetlights +
+    loose objects."""
+    global STATIC_PHYS, CAR_PHYS, LAMP_PHYS
+    lo, hi = PHYS_RANGE
+    for v, what in ((static, "static"), (cars, "cars"), (lamps, "streetlights")):
+        if v is not None and not lo <= float(v) <= hi:
+            raise ValueError(f"collision distance ({what}) {v} m is outside {lo:g}..{hi:g}")
+    if static is not None:
+        STATIC_PHYS = float(static)
+    if cars is not None:
+        CAR_PHYS = float(cars)
+    if lamps is not None:
+        LAMP_PHYS = float(lamps)
+    PATCHES["view"] = _view()
+
+
 # ---- glow: light-glow batches big enough for `view` (and a 2005 overflow fixed) -------
 #
 # Found 2026-09-24 after the player reported coronas / headlight "god rays" flickering on
@@ -780,7 +875,7 @@ PATCHES["view"] = _view()
 #      bug; `view` draws more lamps, so it would hit it far more often.
 #
 # Limits and sizes move together. Index values stay < 65536 (16-bit indices).
-GLOW_A = 20000                                  # vertices (stock 5000)
+GLOW_A = 60000                                  # vertices (stock 5000; 20000 until 2026-11-13 carlimit: ~80 a car)
 GLOW_B = 9800                                   # vertices = 200 pools (stock 2500 = 51)
 GLOW_B_IB = 200 * 216 * 2                       # bytes: every pool the cap admits (199)
 assert (GLOW_B - 50) // 49 + 1 <= 200 and GLOW_A < 65536 - 40 and GLOW_B < 65536 - 49
@@ -935,7 +1030,7 @@ def _fadein():
 # follows 0.025 s later. Clobbers xmm0/xmm1: dead at 0x00442f97 (written before read, and calls
 # follow). Police use the player's car as centre; the same anchor test is within ~8 units.
 SPAWNREACH_CAVE = 0x005673c0                     # after fadein (ends 0x005673bd), slack ends 0x567400
-SPAWN_REACH = TRAFFIC_DESPAWN - 8.0              # margin for the camera/car offset and a first step
+SPAWN_REACH = despawn_used() - 8.0               # margin for the camera/car offset and a first step
 SPAWNREACH_SQ = 0x0058f6c4                       # .rdata tail, right after FADEIN_RATE
 
 
@@ -1052,10 +1147,7 @@ PATCHES["dataslack"] = [
 # and disables the camera's terrain check). One gate, 6 bytes; it uses the normal HUD
 # font and renderer. Shows FPS, polys/frame, chunks, trees/grass fields, collision
 # objects, vehicles now(target).
-PATCHES["overlay"] = [
-    (0x00402655, bytes.fromhex("0f8402080000"), b"\x90" * 6,
-     "developer overlay always on (no Debug-out side effects)"),
-]
+PATCHES["overlay"] = []                         # built at OV_CAVE below (the G key needs the .crhl section)
 
 # ---- shadows: the shadow maps could not hold a shadow (stock bug on modern GPUs) -----------
 # Found 2026-09-25 (player: "no shadow anywhere", Shadows=3 = the menu max, on BOTH the Intel
@@ -1237,6 +1329,11 @@ ARROW_DRAW = 0x0045EA60                          # draws the 3D direction arrow 
 #    never looks past 56). The dome is drawn SKY_SCALE times bigger (still Z off, still far inside
 #    fog start and far plane): clipped only past 88.9 deg. Also used by the reflection passes.
 PAN_SKY_CAVE = MOD_VA + 0x900                    # 0x02701900
+# 7b. the cloud layer (2026-11-13, player: a curved seam at the left / right in daytime at a wide FOV): Clouds.msh
+#    is drawn by 0x00428590 with its own matrix (identity at the camera x a slow spin about Y, SetTransform at
+#    0x00428660), never scaled, so it near-clipped like the dome did. Its 3x3 part is scaled by SKY_SCALE too (fog
+#    and Z are off for it: same look, no clip).
+PAN_CLOUD_CAVE = MOD_VA + 0x940                  # .. +0xA00 (free gap between the sky cave and engineloop's)
 SKY_SCALE = 10.0
 # 8. chase camera distance (2026-09-26, player: at 100 deg tall "my car is now a bit far"). 0x004018c0
 #    (every frame from the camera update 0x00402e80, and from its reset 0x00401c40): dist = camera
@@ -1245,6 +1342,10 @@ SKY_SCALE = 10.0
 #    dist/3, so scaling dist slides the camera along the same line: same framing, car 1/k bigger.
 #    The operand is repointed to 0.85 x panini.CHASE_DISTANCE.
 PAN_CHASE = MOD_VA + 0x820                       # float 0.85 x CHASE_DISTANCE
+# 9. race arrow height (2026-11-13, player: it sank lower the wider the FOV; "a bit to the top"). 0x0045ea60 puts
+#    the arrow at camera-space (0, 0.375, 0.5): 75 % from the centre to the top at stock 90 deg, 43 % at 120 deg.
+#    The 0.375 read (movss at 0x0045eae2) is repointed to panini.arrow_up(): ARROW_HEIGHT % at any FOV.
+PAN_ARROW = MOD_VA + 0x824                       # float: the arrow's camera-space height
 
 
 def _panini():
@@ -1685,6 +1786,40 @@ def _panini():
         jmp 0x0042772d
     """, PAN_SKY_CAVE)
     assert PAN_SKY_CAVE + len(sky) <= PAN_SKY_CAVE + 0x40
+    cloud = asm(f"""
+        mov eax, {k:#x}
+        movd xmm0, eax
+        movss xmm1, dword ptr [esp+0x64]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x64], xmm1
+        movss xmm1, dword ptr [esp+0x68]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x68], xmm1
+        movss xmm1, dword ptr [esp+0x6c]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x6c], xmm1
+        movss xmm1, dword ptr [esp+0x74]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x74], xmm1
+        movss xmm1, dword ptr [esp+0x78]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x78], xmm1
+        movss xmm1, dword ptr [esp+0x7c]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x7c], xmm1
+        movss xmm1, dword ptr [esp+0x84]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x84], xmm1
+        movss xmm1, dword ptr [esp+0x88]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x88], xmm1
+        movss xmm1, dword ptr [esp+0x8c]
+        mulss xmm1, xmm0
+        movss dword ptr [esp+0x8c], xmm1
+        mov eax, dword ptr [0x025a1824]
+        jmp 0x00428665
+    """, PAN_CLOUD_CAVE)
+    assert PAN_CLOUD_CAVE + len(cloud) <= PAN_CLOUD_CAVE + 0xC0
     caves = [(PAN_FOV_CAVE, fov, PAN_FX_CAVE), (PAN_FX_CAVE, fx, PAN_CREATE_CAVE),
              (PAN_CREATE_CAVE, create, PAN_RELEASE_CAVE), (PAN_RELEASE_CAVE, release, PAN_REL_ALL),
              (PAN_REL_ALL, rel_all, PAN_REL_SAVES), (PAN_REL_SAVES, rel_saves, PAN_REDIR_CAVE),
@@ -1715,10 +1850,17 @@ def _panini():
     out += [(0x00427723, bytes.fromhex("8b136a4481c260080000"), jmp(0x00427723, PAN_SKY_CAVE, 10),
              f"sky dome drawn {SKY_SCALE:g}x bigger (a unit sphere near-clips at wide views)"),
             (PAN_SKY_CAVE, bytes(len(sky)), sky, "sky dome scale"),
+            (0x00428660, bytes.fromhex("a124185a02"), jmp(0x00428660, PAN_CLOUD_CAVE, 5),
+             f"cloud layer drawn {SKY_SCALE:g}x bigger too (it near-clipped at wide views)"),
+            (PAN_CLOUD_CAVE, bytes(len(cloud)), cloud, "cloud layer scale"),
             (0x004018FB, bytes.fromhex("d80d00835600"), b"\xd8\x0d" + struct.pack("<I", PAN_CHASE),
              f"chase camera distance x {panini.CHASE_DISTANCE:g} (own constant, 0.85 is shared)"),
             (PAN_CHASE, bytes(4), struct.pack("<f", 0.85 * panini.CHASE_DISTANCE),
              "0.85 x chase distance"),
+            (0x0045EAE2, bytes.fromhex("f30f1005f4915600"), b"\xf3\x0f\x10\x05" + struct.pack("<I", PAN_ARROW),
+             f"race arrow {panini.ARROW_HEIGHT:g} % up the screen at any FOV (own constant, 0.375 is shared)"),
+            (PAN_ARROW, bytes(4), struct.pack("<f", panini.arrow_up()),
+             f"race arrow camera-space height {panini.arrow_up():.4f} (stock 0.375)"),
             (PAN_TANE, bytes(len(data)), data, "tan(fov/2), -1, +1, render scale, \"techPanini\""),
             (PAN_TECH, bytes(tl), tech, f"techPanini effect text ({tl} bytes)")]
     return out
@@ -2327,6 +2469,35 @@ def set_gravity(g):
 
 set_gravity(_saved("gravity_ms2", GRAVITY_DEFAULT))
 
+# ---- waterlevel: the sea, from drought to sunken (player 2026-11-06). Every use of the water in game.exe is [0x012d0df4] (Max altitude,
+# 80) x the float at 0x005682c8 (0.08) = 6.4 m: surface, reflection, shoreline, car buoyancy, camera, trees, which parts get water, 21 reads.
+# Three more reads of that float (pedestrian maths, no altitude in them) must keep 0.08: they go to a copy in the int3 padding after the
+# `ret` at 0x0042a671, which nothing runs or references. See re-tools/floodpatch.py, which proved all this in its own copy.
+WATER_K = 0x005682C8
+WATER_SPARE = 0x0042A674
+WATER_OTHERS = (0x00445990, 0x00445F08, 0x0044840C)     # movss xmm?, [0x005682c8]: the address is at +4
+WATER_MAX_ALT = 80.0
+WATER_STOCK = 6.4
+WATER_RANGE = (0.0, 30.0)
+WATER_LEVEL = WATER_STOCK
+
+
+def set_water(m):
+    """(Re)build PATCHES['waterlevel'] for a sea level in metres."""
+    global WATER_LEVEL
+    lo, hi = WATER_RANGE
+    if not lo <= float(m) <= hi:
+        raise ValueError(f"water level {m} m is outside {lo:g}..{hi:g}")
+    WATER_LEVEL = float(m)
+    k = struct.pack("<I", WATER_K)
+    PATCHES["waterlevel"] = [(a + 4, k, struct.pack("<I", WATER_SPARE), "pedestrian maths keep their own 0.08") for a in WATER_OTHERS] + [
+        (WATER_SPARE, b"\xcc" * 4, struct.pack("<f", 0.08), "the 0.08 the pedestrians keep"),
+        (WATER_K, struct.pack("<f", 0.08), struct.pack("<f", WATER_LEVEL / WATER_MAX_ALT), f"sea level {WATER_LEVEL:g} m (was 6.4)"),
+    ]
+
+
+set_water(_saved("water_level_m", WATER_STOCK))
+
 # ---- revboost: reverse as strong as first gear (Stage 2 #8, player 2026-09-26) ------------------
 # "reversing is weak; a slow car can't reverse up a 25 deg incline". The drive code 0x004345e0
 # (every car; car+0x7f70 speed km/h, +0x7f78 acceleration, +0x7f80 force F, +0x7f84 max force,
@@ -2478,6 +2649,8 @@ def set_police_max(n):
     full:
         jmp 0x00442e7c
     """, POLICE_CAVE, POLICE_CAVE + 0x80)
+    if "clpolice" in PATCHES:
+        PATCHES["clpolice"] = _clpolice()
     PATCHES["morepolice"] = [
         (0x00442E3C, bytes.fromhex("5533ed3987c43d01007335"), _s2jmp(0x00442E3C, POLICE_CAVE, 11),
          f"spawner: police cap counts ALIVE police (max {POLICE_MAX}), not police spawned since the last reset"),
@@ -3684,7 +3857,7 @@ HL_RAW = MOD_RAW + MOD_RSIZE                     # 0x001BC600: right after .crmo
 HL_LOST, HL_BODY, HL_DATA, HL_LATE, HL_TEXT, HL_DDS = (HL_VA + o for o in (0x1000, 0x1800, 0x2000, 0x3000,
                                                                           0x4000, 0x20000))
 HL_RSIZE = 0x120200                              # + the 1,048,704-byte cookie, file-aligned (asserted)
-HL_VSIZE = 0x121000
+HL_VSIZE = 0x161000                              # 0x121000 + 0x40000 zero-filled tail: linger's dust pool (11-13)
 IMG_SIZE_MOD = 0x02301000 + MOD_VSIZE            # SizeOfImage with .crmod
 PATCHES["hlsect"] = [
     (0x0040011E, struct.pack("<H", 5), struct.pack("<H", 6), "NumberOfSections 5 -> 6"),
@@ -4378,11 +4551,12 @@ set_manpower(_saved("manual_power", MAN_POWER_DEFAULT))
 # 0x00568060) by DT_LOADER on the first door; missing DLL or wrong version -> every door runs stock code.
 # Value: engine power % (= the old `manpower`: 0 = never above the stock car, 100 = realistic).
 DT_BASE = S2_CODE + 0x2400                       # .. 0x2A00
-DT_LOADED, DT_FN = DT_BASE, DT_BASE + 4          # dword state (0 untried, 1 ok, -1 failed), 8 fn pointers
+DT_LOADED, DT_FN = DT_BASE, DT_BASE + 4          # dword state (0 untried, 1 ok, -1 failed), 9 fn pointers
 DT_FUNCS = ["cr_car_init", "cr_drive", "cr_sound", "cr_key", "cr_hud_text", "cr_tach", "cr_tach_color",
-            "cr_version"]
+            "cr_version", "cr_overlay"]                 # cr_overlay (11-26, rechud): the spare slot DT_BASE+0x24
 DT_F = {n: DT_FN + 4 * i for i, n in enumerate(DT_FUNCS)}
 DT_TCOL, DT_TANG = DT_BASE + 0x28, DT_BASE + 0x2C
+assert DT_FN + 4 * len(DT_FUNCS) <= DT_TCOL, "the export table must end before the tach colour"
 DT_HUD = DT_BASE + 0x30                          # HUD_X, HUD_Y, scale, half, colour
 DT_STR = DT_BASE + 0x50                          # dll name + export names
 DT_LOADER = DT_BASE + 0x100
@@ -4392,8 +4566,6 @@ DT_DLL_NAME = "crdrive.dll"
 DT_DLL_VERSION = 1
 DT_DLL_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rust", "crdrive", "target",
                           "i686-pc-windows-msvc", "release", DT_DLL_NAME)
-if not os.path.exists(DT_DLL_SRC):                 # no local cargo build: the committed one (build.bat refreshes it)
-    DT_DLL_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", DT_DLL_NAME)
 DT_POWER_DEFAULT = 100
 DT_POWER_RANGE = (0, 100)
 DT_POWER = DT_POWER_DEFAULT
@@ -4647,6 +4819,21 @@ set_drivetrain(_saved("drivetrain_power", DT_POWER_DEFAULT))
 PATCHES["aigears"] = [
     (DT_SETTINGS + 8, struct.pack("<I", 0), struct.pack("<I", 1),
      "AI cars (traffic, police, racers) drive through their own gearboxes"),
+]
+
+# ---- recorder: the DEBUG RECORDER (player 2026-11-22: "maybe add a debugger in the Control Panel, and we can turn it
+# on or off, so you can see my gameplay better and know which function to add/change/delete?"; 11-26: "continue on
+# making a super debugger"). One flag crdrive.dll reads (settings +128; +132 = the on-screen line, later): while on,
+# every play session is written to `Play logs\<date> <time>.log` next to game.exe (recorder.rs): your driving 2x/s,
+# the cars near you each second (state, remembered state, ground, road), state changes, stuck spots, police events,
+# racer / traffic decisions, hitches / pauses, F9 = MARK (+ a beep), a clean EXIT line (missing = a crash). No code
+# door of its own: the drivetrain's cr_drive (the player's step) and cr_key (F9) carry it; DllMain writes the EXIT.
+REC_ON = DT_SETTINGS + 128
+REC_HUD = DT_SETTINGS + 132
+assert REC_HUD + 4 <= DT_BASE, "the recorder's settings must stay inside the settings block"
+PATCHES["recorder"] = [
+    (REC_ON, struct.pack("<I", 0), struct.pack("<I", 1),
+     "debug recorder: crdrive.dll writes Play logs\\<date> <time>.log while you play (F9 marks a moment)"),
 ]
 
 # ---- realcar: realistic gearing at the REAL cars' 0-100 (player 2026-11-01: "50/50 as default, and a Real-car
@@ -4998,6 +5185,14 @@ PATCHES["rpmdial"] = [
     (DT_SETTINGS + 0x40, bytes(4), struct.pack("<f", NEEDLE_MAX), f"speed needle limit {NEEDLE_MAX:g} km/h"),
     (0x0046813E, bytes.fromhex("f30f101538855600"), b"\xf3\x0f\x10\x15" + struct.pack("<I", DT_SETTINGS + 0x40),
      f"speed needle: clamp at {NEEDLE_MAX:g} km/h instead of 180 (same scale past the last number)"),
+    # player 2026-11-21: "make the speedometer turn up if we reverse? currently it is stuck at 0". Reversing,
+    # [car+0x7f70] is negative and 0x0046814b..0x00468157 clamped it to 0 (`xorps xmm1,xmm1; comiss xmm1,xmm0; jbe;
+    # movaps xmm0,xmm1; jmp 0x468160`). Now xmm0 = max(v, -v) and on into the top clamp at 0x00468158 - the needle
+    # shows the speed whichever way the car rolls, like the digits (0x00468201 fabs). xmm1 is not read again before
+    # the next call (0x00468176).
+    (0x0046814B, bytes.fromhex("0f57c90f2fc876050f28c1eb08"),
+     bytes.fromhex("0f57c9" "f30f5cc8" "f30f5fc1" "6690"),
+     "speed needle: reversing shows the speed too (|v|, was clamped to 0)"),
 ]
 
 
@@ -5121,7 +5316,8 @@ MARKS_KEEP_RANGE, MARKS_KEEP_DEFAULT = (1, 180), 60
 #    (race reset to the route, respawn, crash reset) put its next point far away = a long straight stripe -
 #    10 s before, an hour now. Before each point (0x0043937f) a point > 8 m from the strip's last one gets a NEW
 #    strip for that wheel (wheel record +0x10).
-#    2026-11-02: 2048 -> 8192 (player: "can it be 8192"): 26 MB of address space, zero-filled (no file bytes),
+#    2026-11-02: 2048 -> 8192 (player: "can it be 8192"); 2026-11-05: -> 10240 ("10240 on the tiremarks"): 33 MB
+#    of address space, zero-filled (no file bytes),
 #    real RAM only as strips get used.
 # 7) MORE BLOOD (player 2026-11-02: "blood splatter to 1024"): the blood manager (static at 0x02610308, 0x2F020
 #    bytes: 512 records x 0x178, then +0x2F000 texture id, +0x2F004 / +0x2F008 vertex buffers (48- / 24-byte
@@ -5131,25 +5327,46 @@ MARKS_KEEP_RANGE, MARKS_KEEP_DEFAULT = (1, 180), 60
 #    8 trailing fields (47 accesses, all inside its own methods - whole .text scanned) and every size that
 #    follows from 512 (count 0x200 / 0x1ff, the buffers 0x18000 / 0xC000 / 0x1800, the index fill 0x801, the
 #    per-frame vertex cap 0x800) are rewritten, so all BL_N splats can be drawn in one frame.
-TM_N = 8192
-TM_STRIPS = TM_N * 0xD0C                         # the records follow the strips
-BL_N = 1024
-BL_REC = BL_N * 0x178                            # the blood records; the manager's 8 fields follow them
-BL_OFF = (TM_STRIPS + 0x1E00 + 4 + 0xFF) & ~0xFF # behind the tyre marks' texture id
-TM_VSIZE = (BL_OFF + BL_REC + 0x20 + 0xFFF) & ~0xFFF   # strips, records, the texture id, the blood manager
+# 8) POOL SLIDERS (Milestone 3 #12, player 2026-11-05): both pool sizes are panel settings (`tm_pool` /
+#    `bl_pool` in the state file). Every number above derives from TM_N / BL_N, so set_pools() just rebuilds
+#    tmsect and markskeep. Limits: blood 4 x BL_N vertices go through 16-bit indices (< 65536 -> 8192 leaves
+#    room); tyre marks 16384 = 55 MB of zero-filled address space (laa is on). Multiples of 64 only.
+TM_POOL_RANGE, TM_POOL_DEFAULT = (64, 16384), 10240
+BL_POOL_RANGE, BL_POOL_DEFAULT = (512, 8192), 1024
 TM_VA = HL_VA + HL_VSIZE                         # 0x02832000: right after .crhl
-BL_VA = TM_VA + BL_OFF
 TM_OLD = 0x025A18B0
 BL_OLD = 0x02610308
-PATCHES["tmsect"] = [
-    (0x0040011E, struct.pack("<H", 6), struct.pack("<H", 7), "NumberOfSections 6 -> 7"),
-    (0x00400168, struct.pack("<I", IMG_SIZE_MOD + HL_VSIZE), struct.pack("<I", IMG_SIZE_MOD + HL_VSIZE + TM_VSIZE),
-     "SizeOfImage + the tyre-mark section"),
-    (0x00400300, bytes(40),
-     struct.pack("<8sIIIIIIHHI", b".crtm", TM_VSIZE, TM_VA - 0x00400000, 0, 0, 0, 0, 0, 0, 0xC0000080),
-     f"section header #7 .crtm: {TM_N} tyre-mark strips + {BL_N} blood splats, zero-filled (uninitialised data | "
-     f"read | write)"),
-]
+
+
+def set_pools(tm=None, bl=None):
+    """(Re)build PATCHES['tmsect'] (and markskeep, once it exists) for `tm` tyre-mark strips and `bl` blood
+    splats; None keeps that pool's current size."""
+    global TM_N, TM_STRIPS, BL_N, BL_REC, BL_OFF, TM_VSIZE, BL_VA
+    tm = TM_N if tm is None else tm
+    bl = BL_N if bl is None else bl
+    for what, v, (lo, hi) in (("tyre-mark strips", tm, TM_POOL_RANGE), ("blood splats", bl, BL_POOL_RANGE)):
+        if not lo <= float(v) <= hi or float(v) % 64:
+            raise ValueError(f"{what} {v:g} is outside {lo}..{hi} or not a multiple of 64")
+    TM_N, BL_N = int(tm), int(bl)
+    TM_STRIPS = TM_N * 0xD0C                         # the records follow the strips
+    BL_REC = BL_N * 0x178                            # the blood records; the manager's 8 fields follow them
+    BL_OFF = (TM_STRIPS + 0x1E00 + 4 + 0xFF) & ~0xFF # behind the tyre marks' texture id
+    TM_VSIZE = (BL_OFF + BL_REC + 0x20 + 0xFFF) & ~0xFFF   # strips, records, the texture id, the blood manager
+    BL_VA = TM_VA + BL_OFF
+    PATCHES["tmsect"] = [
+        (0x0040011E, struct.pack("<H", 6), struct.pack("<H", 7), "NumberOfSections 6 -> 7"),
+        (0x00400168, struct.pack("<I", IMG_SIZE_MOD + HL_VSIZE),
+         struct.pack("<I", IMG_SIZE_MOD + HL_VSIZE + TM_VSIZE), "SizeOfImage + the tyre-mark section"),
+        (0x00400300, bytes(40),
+         struct.pack("<8sIIIIIIHHI", b".crtm", TM_VSIZE, TM_VA - 0x00400000, 0, 0, 0, 0, 0, 0, 0xC0000080),
+         f"section header #7 .crtm: {TM_N} tyre-mark strips + {BL_N} blood splats, zero-filled (uninitialised "
+         f"data | read | write)"),
+    ]
+    if "set_marks_keep" in globals():
+        set_marks_keep(MARKS_KEEP)
+
+
+set_pools(_saved("tm_pool", TM_POOL_DEFAULT), _saved("bl_pool", BL_POOL_DEFAULT))
 
 
 def _redisp(orig_hex, old, new):
@@ -5444,6 +5661,3880 @@ PATCHES["camfix"] = [
     (CAM_K, bytes(8), struct.pack("<ff", 0.5 + CAM_LIFT, 0.3333 + CAM_LIFT), "eye / aim heights x distance"),
 ]
 
+# ---- blinkers: turn signals (Milestone 3 #9, player 2026-11-05: "Real + dim when not turning"; own car Q / E,
+# W hazards; the AI "turns on the signal first when its path goes into a left intersection, off once it made it
+# onto that road" - from its ROUTE, not the wheel angle). Every car's amber lamps are the "addon" set of
+# GEFFECT_DIRECTLIGHTS (.obj "Effect Addon Color 150,050,000"; points = type 3 in the .msh's lamp block: 16 u32
+# counts + vec3s at the file's end, 4 a car / 6 on the Galant, x < 0 = left), stock ALWAYS lit (x0.5 by day).
+# The car's DirectLights object (0x1150 bytes, model +0xc00; load 0x004147e0, per-frame 0x00415260) holds four
+# 0x48-byte glow sets: +4 / +0x4c headlights, +0x94 tail (brake-scaled), +0xdc AMBER (count +0xe4); the sprite
+# draw 0x00414080 rebuilds each lamp's 4 vertices (0x30 bytes, colour +0xc) every frame and colours them all
+# alike (0x004145b0 loop). Two edits:
+#   0x004155bd door: cr_lamps(obj) (crdrive.dll, lamps.rs) -> mask, bit j = lamp j FULL; flag on; the stock
+#              `lea ecx,[esi+0xdc]; call 0x00414080`; flag off
+#   0x004145ec (inside 0x00414080, after the colour loop): while the flag is on, the lamps in the mask get colour
+#              x BLINK_FLASH, the others x BLINK_IDLE (RGB, each channel capped at 255 - SSE2 pmulhuw + packuswb;
+#              the same way the game dims these lamps by day). Player 11-05 after the first test ("all works,
+#              but the dim was too dim - bring it back almost to the default, the turn signal just brighter"):
+#              x0.3 / x1.0 -> x0.85 / x1.6, both panel sliders; after the 2nd look: x1.0 / x2.5 ("that
+#              number fits my brain" - final, no more blinker tests).
+# The decision (route look-ahead, junction cells from GlobalRoute at 0x0148a580, Q/E/W) is lamps.rs, proven on
+# 298 real routes (re-tools/blinksim.py; Rust == reference 509/509). No crdrive / no cr_lamps -> stock look.
+BLINK_DOOR = HL_VA + 0x1C000                     # .. +0x1C100 (free .crhl gap below camfix's +0x1D000)
+BLINK_COL = HL_VA + 0x1C100                      # .. +0x1C200 the colour cave
+BLINK_DATA = HL_VA + 0x1C200                     # state, fn, mask, flag; then the names
+BLINK_STATE, BLINK_FN, BLINK_MASK, BLINK_FLAG = (BLINK_DATA + 4 * i for i in range(4))
+BLINK_STR = BLINK_DATA + 0x10
+BLINK_K = BLINK_DATA + 0x30                      # 2 x 4 words: idle k,k,k,256 and flash k,k,k,256 (k = x * 256)
+REV_CAVE = HL_VA + 0x1C300                       # .. +0x1C3E0 the reverse-lamp pass (part of blinkers' door)
+REV_ON = HL_VA + 0x1C3F0                         # dword: 1 = `revlights` ticked (0 = the pass is skipped)
+REV_W = HL_VA + 0x1C3F4                          # float: the white's brightness (x the game's day/night factor)
+REV_PTS = HL_VA + 0x1C3F8                        # dword: cr_lamps' reverse-lamp points for this car (lamps.rs rev_point)
+BLINK_SZ = HL_VA + 0x1C280                       # .. +0x1C2F0 the corona-size cave
+BLINK_SZK = HL_VA + 0x1C2F0                      # float: the amber coronas' size x this
+BLINK_SIZE_RANGE, BLINK_SIZE_DEFAULT = (1.0, 3.0), 1.5      # player 11-06: "make the corona a bit bigger"
+# Far amber glow (player 11-13 modal "From 50 Meters"): every vehicle corona grows with distance to keep its SCREEN size
+# (0x00414203: size x 1 + (d - 8) / 14.4, d = [obj+0xa24], no cap for class 0x800), so far traffic at the edges of a
+# wide (Panini) view showed amber fireballs bigger than the cars. Inside the turn-signal door (BLINK_FLAG on = the
+# amber set is drawing) a car's growth stops at BLINK_FAR_M: further away the glow keeps its real size and shrinks on
+# screen like a lamp. Hook 0x00414218 `subss xmm1,xmm2; mulss xmm1,[0x568f38]` (12 bytes, eax = the class); the view
+# extra's lamp-post cap at 0x00414224 follows unchanged. Headlights / tail lights keep their glare.
+BLINK_FAR_M = 50.0
+BLINK_FAR_CAVE = HL_VA + 0x1DA00                 # .. +0x1DA40 (free gap after linger's data)
+BLINK_FAR_K = HL_VA + 0x1DA40                    # float: (BLINK_FAR_M - 8) / 14.4
+BLINK_IDLE_RANGE, BLINK_IDLE_DEFAULT = (0.0, 1.0), 1.0      # x the stock glow, not blinking
+BLINK_FLASH_RANGE, BLINK_FLASH_DEFAULT = (1.0, 2.5), 2.5    # x the stock glow, the blink's ON half
+BLINK_IDLE, BLINK_FLASH, BLINK_SIZE = BLINK_IDLE_DEFAULT, BLINK_FLASH_DEFAULT, BLINK_SIZE_DEFAULT
+
+
+def set_blinkers(idle=None, flash=None, size=None):
+    """(Re)build PATCHES['blinkers'] with the idle / flash brightness (x the stock amber glow) and corona size"""
+    global BLINK_IDLE, BLINK_FLASH, BLINK_SIZE
+    idle = BLINK_IDLE if idle is None else float(idle)
+    flash = BLINK_FLASH if flash is None else float(flash)
+    size = BLINK_SIZE if size is None else float(size)
+    for what, v, (lo, hi) in (("signal glow", idle, BLINK_IDLE_RANGE), ("signal flash", flash, BLINK_FLASH_RANGE),
+                              ("signal corona size", size, BLINK_SIZE_RANGE)):
+        if not lo <= v <= hi:
+            raise ValueError(f"{what} {v:g} is outside {lo:g}..{hi:g}")
+    BLINK_IDLE, BLINK_FLASH, BLINK_SIZE = idle, flash, size
+    PATCHES["blinkers"] = _blinkers()
+
+
+def _blinkers():
+    ki, kf = round(BLINK_IDLE * 256), round(BLINK_FLASH * 256)
+    s_dll = BLINK_STR
+    s_fn = s_dll + len(DT_DLL_NAME) + 1
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_lamps\0"
+    door = _s2asm(f"""
+        call {DT_LOADER:#x}
+        cmp dword ptr [{BLINK_STATE:#x}], 0
+        jne ready
+        pushad
+        mov dword ptr [{BLINK_STATE:#x}], -1
+        cmp dword ptr [{DT_LOADED:#x}], 1
+        jne out
+        push {s_dll:#x}
+        call dword ptr [{IAT_LOADLIBRARYA:#x}]
+        test eax, eax
+        jz out
+        push {s_fn:#x}
+        push eax
+        call dword ptr [{IAT_GETPROCADDRESS:#x}]
+        test eax, eax
+        jz out
+        mov dword ptr [{BLINK_FN:#x}], eax
+        mov dword ptr [{BLINK_STATE:#x}], 1
+    out:
+        popad
+    ready:
+        cmp dword ptr [{BLINK_STATE:#x}], 1
+        jne plain
+        pushad
+        sub esp, 0x84
+{DT_XMM_SAVE}
+        push esi
+        call dword ptr [{BLINK_FN:#x}]
+        add esp, 4
+        mov dword ptr [{BLINK_MASK:#x}], eax
+{DT_XMM_LOAD}
+        add esp, 0x84
+        popad
+        mov dword ptr [{BLINK_FLAG:#x}], 1
+        lea ecx, [esi+0xdc]
+        call 0x00414080
+        mov dword ptr [{BLINK_FLAG:#x}], 0
+        jmp {REV_CAVE:#x}
+    plain:
+        lea ecx, [esi+0xdc]
+        call 0x00414080
+        jmp 0x004155c8
+    """, BLINK_DOOR, BLINK_COL)
+    col = _s2asm(f"""
+        cmp dword ptr [{BLINK_FLAG:#x}], 0
+        je cdone
+        cmp dword ptr [esi+8], 0
+        je cdone
+        push ebx
+        push edi
+        push ebp
+        sub esp, 0x30
+        movups xmmword ptr [esp], xmm0
+        movups xmmword ptr [esp+0x10], xmm1
+        movups xmmword ptr [esp+0x20], xmm2
+        mov ebp, dword ptr [{BLINK_MASK:#x}]
+        mov ebx, dword ptr [esi+0x3c]
+        pxor xmm1, xmm1
+        movd xmm0, dword ptr [ebx+0xc]
+        punpcklbw xmm0, xmm1
+        psllw xmm0, 8
+        movq xmm2, qword ptr [{BLINK_K:#x}]
+        pmulhuw xmm2, xmm0
+        packuswb xmm2, xmm1
+        movd ecx, xmm2
+        movq xmm2, qword ptr [{BLINK_K + 8:#x}]
+        pmulhuw xmm2, xmm0
+        packuswb xmm2, xmm1
+        movd edx, xmm2
+        movups xmm0, xmmword ptr [esp]
+        movups xmm1, xmmword ptr [esp+0x10]
+        movups xmm2, xmmword ptr [esp+0x20]
+        add esp, 0x30
+        xor edi, edi
+    cloop:
+        cmp edi, dword ptr [esi+8]
+        jae cout
+        mov eax, ecx
+        bt ebp, edi
+        cmovc eax, edx
+        mov dword ptr [ebx+0xc], eax
+        mov dword ptr [ebx+0x3c], eax
+        mov dword ptr [ebx+0x6c], eax
+        mov dword ptr [ebx+0x9c], eax
+        add ebx, 0xc0
+        inc edi
+        jmp cloop
+    cout:
+        pop ebp
+        pop edi
+        pop ebx
+    cdone:
+        mov eax, dword ptr [esi+8]
+        mov ecx, dword ptr [esi+0x40]
+        jmp 0x004145f2
+    """, BLINK_COL, BLINK_DATA)
+    # reverse lamps (Milestone 3 #8, `revlights`): cr_lamps' bit 31 = reversing -> the tail set (+0x94, already
+    # drawn red at 0x004155b8) once more in WHITE: its colour (+0xb0..+0xb8, recomputed by 0x00415260 every frame,
+    # so nothing to restore) = REV_W x min(1, night + 0.5) - the factor the game gives the tail lamps (0x004153b4).
+    # The sprite batch copies vertices at once (0x0040b890 -> memcpy), so the red draw keeps its colour. Its OWN
+    # place (player 11-06: "it has red mixed, you use the brake light location?"): the draw reads the lamp points
+    # from the model (type 2: +0x3d8) every call, so the model's pointer is swapped to cr_lamps' REV_PTS for this
+    # one draw (lamps.rs rev_point: beside the tail lamp, or the per-car REV_SPOT).
+    rev = _s2asm(f"""
+        cmp dword ptr [{REV_ON:#x}], 0
+        je rdone
+        test dword ptr [{BLINK_MASK:#x}], 0x80000000
+        jz rdone
+        sub esp, 0x10
+        movups xmmword ptr [esp], xmm0
+        movss xmm0, dword ptr [0x0264832c]
+        addss xmm0, dword ptr [0x005682f8]
+        minss xmm0, dword ptr [0x005682c4]
+        mulss xmm0, dword ptr [{REV_W:#x}]
+        movss dword ptr [esi+0xb0], xmm0
+        movss dword ptr [esi+0xb4], xmm0
+        movss dword ptr [esi+0xb8], xmm0
+        movups xmm0, xmmword ptr [esp]
+        add esp, 0x10
+        mov edx, dword ptr [{REV_PTS:#x}]
+        test edx, edx
+        jz rdone
+        mov eax, dword ptr [esi]
+        mov eax, dword ptr [eax+0x8a4]
+        push dword ptr [eax+0x3d8]
+        push eax
+        mov dword ptr [eax+0x3d8], edx
+        lea ecx, [esi+0x94]
+        call 0x00414080
+        pop eax
+        pop dword ptr [eax+0x3d8]
+    rdone:
+        jmp 0x004155c8
+    """, REV_CAVE, REV_ON)
+    # corona size (player 11-06: "make the corona texture a bit bigger"): where the DirectLights load 0x004147e0 reads
+    # the .obj's Effect Addon Size for the amber set's sprites (0x00414e0f) - once per car model, so Car Tuner data
+    # and the other lamps are not touched
+    sz = _s2asm(f"""
+        movss xmm0, dword ptr [esi+0x15c]
+        mulss xmm0, dword ptr [{BLINK_SZK:#x}]
+        jmp 0x00414e17
+    """, BLINK_SZ, BLINK_SZK)
+    far = _s2asm(f"""
+        subss xmm1, xmm2
+        mulss xmm1, dword ptr [0x00568f38]
+        cmp eax, 0x800
+        jne grow
+        cmp dword ptr [{BLINK_FLAG:#x}], 0
+        je grow
+        minss xmm1, dword ptr [{BLINK_FAR_K:#x}]
+    grow:
+        jmp 0x00414224
+    """, BLINK_FAR_CAVE, BLINK_FAR_K)
+    return [
+        (0x00414218, bytes.fromhex("f30f5ccaf30f590d388f5600"), _s2jmp(0x00414218, BLINK_FAR_CAVE, 12),
+         f"amber lamps: a car's corona stops growing at {BLINK_FAR_M:g} m (shrinks on screen further away)"),
+        (BLINK_FAR_CAVE, bytes(len(far)), far, f"far amber cave ({len(far)} bytes)"),
+        (BLINK_FAR_K, bytes(4), struct.pack("<f", (BLINK_FAR_M - 8.0) / 14.4),
+         f"far amber cap (d - 8) / 14.4 at {BLINK_FAR_M:g} m"),
+        (0x00414E0F, bytes.fromhex("f30f10865c010000"), _s2jmp(0x00414E0F, BLINK_SZ, 8),
+         f"amber lamps: corona size x{BLINK_SIZE:g} at car load"),
+        (BLINK_SZ, bytes(len(sz)), sz, f"corona-size cave ({len(sz)} bytes)"),
+        (BLINK_SZK, bytes(4), struct.pack("<f", BLINK_SIZE), f"corona size x{BLINK_SIZE:g}"),
+        (REV_CAVE, bytes(len(rev)), rev, f"reverse-lamp pass ({len(rev)} bytes; off until `revlights`)"),
+        (0x004155BD, bytes.fromhex("8d8edc000000e8b8eaffff"), _s2jmp(0x004155BD, BLINK_DOOR, 11),
+         "car lamps: crdrive.dll picks which amber lamps are lit (turn signals) before the amber set is drawn"),
+        (BLINK_DOOR, bytes(len(door)), door, f"turn-signal door ({len(door)} bytes)"),
+        (0x004145EC, bytes.fromhex("8b46088b4e40"), _s2jmp(0x004145EC, BLINK_COL, 6),
+         f"glow sprites: amber lamps x{BLINK_FLASH:g} blinking / x{BLINK_IDLE:g} otherwise (only inside the "
+         f"turn-signal door)"),
+        (BLINK_COL, bytes(len(col)), col, f"turn-signal brightness cave ({len(col)} bytes)"),
+        (BLINK_DATA, bytes(0x40), (bytes(0x10) + strs).ljust(0x30, b"\0")
+         + struct.pack("<8H", ki, ki, ki, 256, kf, kf, kf, 256),
+         f"turn-signal state, crdrive.dll / cr_lamps, brightness x{BLINK_IDLE:g} / x{BLINK_FLASH:g}"),
+    ]
+
+
+set_blinkers(_saved("blink_idle", BLINK_IDLE_DEFAULT), _saved("blink_flash", BLINK_FLASH_DEFAULT),
+             _saved("blink_size", BLINK_SIZE_DEFAULT))
+
+# ---- revlights: reverse lamps (Milestone 3 #8, player 2026-11-05, low priority). The cars' meshes have no reverse
+# lamp points (their .msh lamp block: head 1, tail 2, amber 3, police bar 4, wheels 8), so while a car reverses its
+# TAIL lamp glows are drawn a second time in white (a reverse lamp inside the tail cluster, as on many real cars).
+# The pass is blinkers' (REV_CAVE); this extra only switches it on. Reversing (lamps.rs): R engaged (manual or
+# automatic, even standing); an AI car also when rolling back > 1 km/h (its reversing is the stock code).
+REV_WHITE = 0.9
+PATCHES["revlights"] = [
+    (REV_ON, bytes(8), struct.pack("<If", 1, REV_WHITE), f"reverse lamps on: tail glows also white x{REV_WHITE:g}"),
+]
+
+# ---- airwheels: wheels in the air (Milestone 3 #1, player 2026-11-05: "wheels stop at a quick rate back to 0 if
+# airborne"; options modal: free wheels lose half their spin every ~3 s, driven wheels in gear follow the ENGINE;
+# "make sure other cars behave like this too"). Bullet's btRaycastVehicle::updateVehicle wheel loop
+# (0x00539b60..0x00539cdb, every car, every physics step): in contact m_deltaRotation (+0xf0, rad a step) = road
+# speed x dt / radius (+0xd4); in the air (byte +0x54 = 0) the old value is kept; then rotation (+0xec) += it and
+# it is x 0.99 PER STEP (0x00539cbe) - a half-life of 1.15 s at the original 60 Hz, 0.48 s at the player's 144.
+# Hook 0x00539cb6 (`movss xmm0,[eax+0xf0]; mulss xmm0,[0.99]`, 16 bytes; xmm0 -> stored at 0x00539cc7):
+#   in the air: crdrive cr_wheel_air(vehicle esi, wheel ebx, info eax, dt) sets a DRIVEN wheel of a car whose
+#   engine is connected to eng x vrev (drive.rs air_wheel_kmh) -> kept as is;
+#   anything else: x (1 - dt / tau), tau = 3 s / ln 2 = half every 3 s at ANY physics rate (exp(-x) ~ 1 - x:
+#   x <= 0.008 at >= 30 Hz). Every SSE register is reloaded at the loop's top (0x00539b60..), dt = [esp+0x34].
+AW_CAVE = HL_VA + 0x1C400                        # .. +0x1C500
+AW_DATA = HL_VA + 0x1C500                        # state, fn, ret, tmp, k; then the names
+AW_STATE, AW_FN, AW_RET, AW_TMP, AW_K = (AW_DATA + 4 * i for i in range(5))
+AW_STR = AW_DATA + 0x14
+AW_HALF_S = 3.0                                  # free wheels: half their spin every 3 s (player's pick)
+
+
+def _airwheels():
+    s_dll = AW_STR
+    s_fn = s_dll + len(DT_DLL_NAME) + 1
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_wheel_air\0"
+    cave = _s2asm(f"""
+        cmp byte ptr [eax+0x54], 0
+        jne decay
+        cmp dword ptr [{AW_STATE:#x}], 0
+        jne ready
+        pushad
+        mov dword ptr [{AW_STATE:#x}], -1
+        call {DT_LOADER:#x}
+        cmp dword ptr [{DT_LOADED:#x}], 1
+        jne out
+        push {s_dll:#x}
+        call dword ptr [{IAT_LOADLIBRARYA:#x}]
+        test eax, eax
+        jz out
+        push {s_fn:#x}
+        push eax
+        call dword ptr [{IAT_GETPROCADDRESS:#x}]
+        test eax, eax
+        jz out
+        mov dword ptr [{AW_FN:#x}], eax
+        mov dword ptr [{AW_STATE:#x}], 1
+    out:
+        popad
+    ready:
+        cmp dword ptr [{AW_STATE:#x}], 1
+        jne decay
+        pushad
+        push dword ptr [esp+0x54]
+        push eax
+        push ebx
+        push esi
+        call dword ptr [{AW_FN:#x}]
+        add esp, 0x10
+        mov dword ptr [{AW_RET:#x}], eax
+        popad
+        cmp dword ptr [{AW_RET:#x}], 0
+        je decay
+        movss xmm0, dword ptr [eax+0xf0]
+        jmp 0x00539cc6
+    decay:
+        movss xmm0, dword ptr [esp+0x34]
+        mulss xmm0, dword ptr [{AW_K:#x}]
+        movss dword ptr [{AW_TMP:#x}], xmm0
+        movss xmm0, dword ptr [0x005682c4]
+        subss xmm0, dword ptr [{AW_TMP:#x}]
+        mulss xmm0, dword ptr [eax+0xf0]
+        jmp 0x00539cc6
+    """, AW_CAVE, AW_DATA)
+    k = math.log(2.0) / AW_HALF_S
+    return [
+        (0x00539CB6, bytes.fromhex("f30f1080f0000000f30f59051c115800"), _s2jmp(0x00539CB6, AW_CAVE, 16),
+         f"wheels in the air: driven ones follow the engine (crdrive.dll), free ones lose half their spin every "
+         f"{AW_HALF_S:g} s at any physics rate (was x0.99 a step)"),
+        (AW_CAVE, bytes(len(cave)), cave, f"wheels-in-the-air cave ({len(cave)} bytes)"),
+        (AW_DATA, bytes(0x14 + len(strs)), bytes(0x10) + struct.pack("<f", k) + strs,
+         f"wheels in the air: state, 1/tau = {k:.5f} /s, crdrive.dll / cr_wheel_air"),
+    ]
+
+
+PATCHES["airwheels"] = _airwheels()
+
+# ---- bridgemarks: tyre marks on bridges (Milestone 3 #5, player 2026-11-05: "tiremarks just painted on the terrain
+# below water"). The add-point 0x0041b040 (only caller: the car's wheel loop 0x0043937f) starts with
+# `call 0x0042b9c0` (the HEIGHTMAP height under the point) + 0.1 [0x00568548] -> point.y: the height the car passes in
+# is thrown away, so a skid on a bridge lands on the sea floor below it. And what it passes in is not the tread:
+# a wheel matrix's translation (+0x28 of the 0x40-byte per-wheel records from car+0x8054, the axle's other wheel,
+# moved sideways), near the wheel's CENTRE. Two edits:
+#   0x00439372 (`lea eax,[eax+edi+0x807c]; movss [esp],xmm1`, 12 bytes; edx = this wheel's btWheelInfo since
+#   0x00439351): the point is copied to BR_PT with y = the tyre's real contact height (m_contactPointWS.y,
+#   info +0x14; marks are only added for wheels in contact) - the car's wheel matrix (drawn) is not touched;
+#   0x0041b068 (`fadd [0.1]`, 6 bytes; st0 = the heightmap height h): the contact height when it is more than
+#   BR_ABOVE over the heightmap (a bridge deck, a ramp, a roof), else h as before - ordinary ground keeps the
+#   stock look exactly. Both + the stock 0.1 m.
+BR_CAVE = HL_VA + 0x1C600                        # .. +0x1C640 the point copy
+BR_CAVE2 = HL_VA + 0x1C640                       # .. +0x1C6A0 the height pick
+BR_PT = HL_VA + 0x1C6C0                          # vec3: the point handed to the add-point
+BR_T = HL_VA + 0x1C6CC                           # float: BR_ABOVE
+BR_ABOVE = 0.5                                   # m over the heightmap = on something (roads sit on the terrain)
+
+
+def _bridgemarks():
+    copy = _s2asm(f"""
+        lea eax, [eax+edi+0x807c]
+        movss dword ptr [esp], xmm1
+        movss xmm0, dword ptr [eax]
+        movss dword ptr [{BR_PT:#x}], xmm0
+        movss xmm0, dword ptr [edx+0x14]
+        movss dword ptr [{BR_PT + 4:#x}], xmm0
+        movss xmm0, dword ptr [eax+8]
+        movss dword ptr [{BR_PT + 8:#x}], xmm0
+        mov eax, {BR_PT:#x}
+        jmp 0x0043937e
+    """, BR_CAVE, BR_CAVE2)
+    pick = _s2asm(f"""
+        fld dword ptr [ebp+4]
+        fld st(1)
+        fadd dword ptr [{BR_T:#x}]
+        fcomip st(0), st(1)
+        jae terrain
+        fstp st(1)
+        jmp done
+    terrain:
+        fstp st(0)
+    done:
+        fadd dword ptr [0x00568548]
+        jmp 0x0041b06e
+    """, BR_CAVE2, BR_PT)
+    return [
+        (0x00439372, bytes.fromhex("8d84387c800000f30f110c24"), _s2jmp(0x00439372, BR_CAVE, 12),
+         "tyre marks: the point's height = the tyre's real contact point (a copy; the wheel matrix stays)"),
+        (BR_CAVE, bytes(len(copy)), copy, f"tyre-mark point cave ({len(copy)} bytes)"),
+        (0x0041B068, bytes.fromhex("d80548855600"), _s2jmp(0x0041B068, BR_CAVE2, 6),
+         f"tyre marks: on a bridge / ramp (> {BR_ABOVE:g} m over the terrain) at the tyre's height, not the ground's"),
+        (BR_CAVE2, bytes(len(pick)), pick, f"tyre-mark height cave ({len(pick)} bytes)"),
+        (BR_PT, bytes(0x10), bytes(0xC) + struct.pack("<f", BR_ABOVE), f"tyre-mark point + {BR_ABOVE:g} m"),
+    ]
+
+
+PATCHES["bridgemarks"] = _bridgemarks()
+
+# ---- shiftbar: the shift-light bar at the top centre (Milestone 3 #13, player 2026-11-06: "the shift lights visible
+# at the top middle of the screen, just like the racing arrow"). crdrive.dll draws it (hud.rs led_colours / led_rects,
+# lib.rs draw_shift_bar) in cr_hud_end, right after the driving HUD, with the device the HUD drew with (cr_dpup):
+# 11 untextured quads, every device state it touches put back. 10 LEDs green -> yellow -> red with the tachometer's
+# revs from 60 % of the shift point; at the shift point (the needle's TACH_SHIFT) a manual / F1 box flashes them all
+# red in the needle's rhythm, an automatic stays full. This extra only sets the DLL's switch (settings +24).
+# Proven on real 32-bit Direct3D 9: rust/shiftbartest (10/10: the pixels, every state and the texture's refcount).
+PATCHES["shiftbar"] = [
+    (DT_SETTINGS + 24, struct.pack("<I", 0), struct.pack("<I", 1),
+     "shift-light bar at the top centre (crdrive.dll draws it after the driving HUD)"),
+]
+
+# ---- linger: dirt dust and tyre smoke hang in the air (player 2026-11-13: "make the tire smoke stays longer ... make the
+# shipped dust/dirt road particles last longer too, to reflect real life"; modal: smoke 12 s fading over the last 4 s,
+# dust 12 s fading over the last 11 s). Both are the dust particle 0x0041d650(pos, vel, size, LIFE, growth, rgba) ->
+# record (0x60 bytes) +0x2c life, +0x30 age, +0x34 size (+ growth x dt), +0x40 rgba; pool of 256 in the particle
+# manager 0x026c3500 (+0x6628, count +0xc628; visible list +0x6228 = 256 pointers, vertex buffer 0x4800 = 256 x 72).
+# Its only callers: the stock dust 0x00439503 and tyresmoke's cave. The update 0x0041c580 fades alpha k = 1 - (age -
+# life/2) / (life/2) after half the life (shared 0.5).
+#   0x004394ed the stock dust's `fld [0x568594]` (the game's shared 2.0) -> fld LG_DUST_LIFE (12 s)  [6 s since 11-13 evening]
+#   0x0041c68b..0x0041c6d4 (the fade + the colour copy) -> LG_FADE: life == LG_SMOKE_LIFE (12 s, one float step above
+#     12.0, so it tells smoke from dust) fades over the last LG_SMOKE_FADE s, life == LG_DUST_LIFE over the last
+#     LG_DUST_FADE s, anything else as stock (second half)
+#   0x0041d656 `cmp eax,0x100; jae skip` (a full pool DROPPED new puffs: with 12 s lives one sliding car fills it in
+#     ~6 s and puffs would stop at the wheels) -> LG_RECYC: full = the next slot in turn is re-used (oldest-ish), count
+#     unchanged. A bigger pool (moving records, visible list, vertex buffer) is a later job.
+LG_FADE = HL_VA + 0x1D900                        # .. +0x1D9A0
+LG_RECYC = HL_VA + 0x1D9A0                       # .. +0x1D9E0
+LG_DATA = HL_VA + 0x1D9E0                        # dust life, smoke life, dust fade, smoke fade, round-robin slot
+LG_DUST_LIFE, LG_SMOKE_LIFE, LG_DUST_FADEA, LG_SMOKE_FADEA, LG_RR = (LG_DATA + 4 * i for i in range(5))
+LG_DUST_S, LG_DUST_FADE = 6.0, 5.0     # 2026-11-13 evening, player: "both to 6 ... fading after 1 s" (was 12 / 11)
+LG_SMOKE_S, LG_SMOKE_FADE = 6.0, 5.0   # (was 12 / 4: "the dust is too unrealistically too much")
+LG_SMOKE_BITS = struct.unpack("<I", struct.pack("<f", LG_SMOKE_S))[0] + 1   # one float step up: smoke's own key
+# The pool 256 -> LG_N (player 2026-11-13: "the dust is now disappears when there are many cars ... increase that 256
+# puffs thing to 2048?"). The records (0x60 each) and the visible list (one pointer each) move to .crhl's zero tail
+# (HL_VSIZE grew by 0x40000); the draw is indexed quads - dust vertex buffer [mgr+0x10] (4 vertices x 0x30 a puff) and
+# the shared index buffer [mgr+0x18] (6 x 16-bit a puff) - filled from CPU templates the builder 0x0041cf.. makes for
+# 256 quads (loop end `cmp dx, 0x401`, vertex 4n+1); all grow to LG_N (8192 vertices: still 16-bit indices). The
+# other two particle vertex buffers ([+0xc], [+0x14]) keep 0xC000 and copy the template's first 0xC000 bytes as before.
+#   0x0041cfe0 / 0x0041cfef template mallocs 0xC000 / 0xC00; 0x0041d38d the builder's end; 0x0041d3e3 / 0x0041d469 /
+#   0x0041d4c3 dust VB create / lock / copy 0xC000; 0x0041d424 / 0x0041d49e IB create / lock 0xC00; 0x0041d4e3 IB copy
+#   0x300 dwords; records: 0x0041d5a9 / 0x0041d5ae clear, 0x0041d682 add, 0x0041f06c + 0x0041f0b7 the constructor
+#   (0x20 x 8 records), 0x0041f7a5 / 0x0041f7e5 update + compaction; visible list 0x0041d77c draw, 0x0041f7bd update;
+#   the cap 0x100 in LG_RECYC. DrawIndexedPrimitive takes count x 4 / x 2 (0x0041e2e5): no cap.
+LG_N = 2048
+LG_POOL = HL_VA + 0x121000                       # LG_N x 0x60 records (the old .crhl end)
+LG_VIS = LG_POOL + LG_N * 0x60                   # LG_N pointers
+assert LG_VIS + 4 * LG_N <= HL_VA + HL_VSIZE
+
+
+def _linger():
+    fade = _s2asm(f"""
+        mov dword ptr [esi+0x50], eax
+        mov dword ptr [esi+0x54], ecx
+        mov dword ptr [esi+0x58], edx
+        mov eax, dword ptr [esi+0x4c]
+        mov dword ptr [esi+0x5c], eax
+        movss xmm2, dword ptr [0x005682c4]
+        movss dword ptr [esp+8], xmm2
+        movss xmm0, dword ptr [esi+0x2c]
+        mov eax, dword ptr [esi+0x2c]
+        cmp eax, dword ptr [{LG_SMOKE_LIFE:#x}]
+        je smoke
+        cmp eax, dword ptr [{LG_DUST_LIFE:#x}]
+        je dust
+        mulss xmm0, dword ptr [0x005682f8]
+        movaps xmm3, xmm0
+        jmp have
+    smoke:
+        movss xmm3, dword ptr [{LG_SMOKE_FADEA:#x}]
+        jmp start
+    dust:
+        movss xmm3, dword ptr [{LG_DUST_FADEA:#x}]
+    start:
+        subss xmm0, xmm3
+    have:
+        movss xmm1, dword ptr [esi+0x30]
+        comiss xmm1, xmm0
+        jbe done
+        subss xmm1, xmm0
+        divss xmm1, xmm3
+        subss xmm2, xmm1
+        movss dword ptr [esp+8], xmm2
+    done:
+        jmp 0x0041c6d4
+    """, LG_FADE, LG_RECYC)
+    recyc = _s2asm(f"""
+        cmp eax, {LG_N:#x}
+        jb 0x0041d65d
+        mov eax, dword ptr [{LG_RR:#x}]
+        inc eax
+        and eax, {LG_N - 1:#x}
+        mov dword ptr [{LG_RR:#x}], eax
+        fld dword ptr [esp+0x14]
+        lea edx, [eax+eax*2]
+        jmp 0x0041d66b
+    """, LG_RECYC, LG_DATA)
+    data = struct.pack("<fIff", LG_DUST_S, LG_SMOKE_BITS, LG_DUST_FADE, LG_SMOKE_FADE)
+    return [
+        (0x004394ED, bytes.fromhex("d90594855600"), b"\xd9\x05" + struct.pack("<I", LG_DUST_LIFE),
+         f"dirt dust lives {LG_DUST_S:g} s (was the shared 2.0)"),
+        (0x0041C68B, bytes.fromhex("f30f10462cf30f5905f8825600f30f104e300f2fc8f30f1015c4825600894650"
+                                   "8b464c894e54895658f30f115424088946 5c7615f30f5cc8f30f5ec80f28c2"
+                                   "f30f5cc1f30f11442408".replace(" ", "")),
+         _s2jmp(0x0041C68B, LG_FADE, 0x0041C6D4 - 0x0041C68B),
+         f"dust / smoke fade: dust over its last {LG_DUST_FADE:g} s, tyre smoke over its last {LG_SMOKE_FADE:g} s"),
+        (0x0041D656, bytes.fromhex("3d000100007344"), _s2jmp(0x0041D656, LG_RECYC, 7),
+         "dust pool full: re-use the next slot in turn instead of dropping the new puff"),
+        (LG_FADE, bytes(len(fade)), fade, "linger: the fade cave"),
+        (LG_RECYC, bytes(len(recyc)), recyc, "linger: the pool's re-use cave"),
+        (LG_DATA, bytes(len(data) + 4), data + bytes(4), "linger: lives, fade windows, re-use slot"),
+    ] + _lg_pool() + _lg_engine()
+
+
+# ---- linger, part 3: the DAMAGED-ENGINE smoke (player 2026-11-13 evening: "there are engine smokes too when the car is
+# smoking because damaged engines, please make it behave like the other smokes too"; modal "Keep the game's growth").
+# The smoke system (records 0x74 bytes at manager 0x026c3500 + 0xca30, 256, count +0x13e30; new puff 0x0041d6b0, a
+# full pool DROPS it; per-puff update 0x0041cb30: dead at age >= life; alpha k (xmm6 = 1, [esp+0x10]) for flag 0 x= 1 -
+# (age - life/2) / (life/2) after half the life). The engine smoke 0x00434a08..0x00434b45 (engine damage d =
+# [car+0x7fd8] > 0.25): a puff every 0.3 - 0.25 d s, size 0.5 d, LIFE 1.5 - d, growth 1 m/s (kept), colour by d.
+#   0x00434afc `movss xmm0,[1.5]; subss xmm0,xmm1` -> movss xmm0,[ES_LIFE]: the tyre smoke's seconds (one more float
+#     step: its own key)
+#   0x0041cd97..0x0041cdc6 (the flag-0 half-life fade) -> ES_FADE: life == ES_LIFE: full until life - LG_SMOKE_FADE,
+#     then falls over LG_SMOKE_FADE s; anything else (the other two smokes 0x004389bc / 0x0043d95e) the stock rule
+#   0x0041d6b8 `cmp edx,0x100; jae drop` -> ES_RECYC: a full pool re-uses the next slot in turn, count unchanged
+ES_FADE = HL_VA + 0x1DE00                        # .. +0x1DE80
+ES_RECYC = HL_VA + 0x1DE80                       # .. +0x1DF00 (104 bytes)
+ES_DATA = HL_VA + 0x1DF00                        # life, full-until, fade window, re-use slot (.. +0x1DF10)
+ES_LIFE, ES_FULL, ES_FADEW, ES_RR = (ES_DATA + 4 * i for i in range(4))
+ES_BITS = struct.unpack("<I", struct.pack("<f", LG_SMOKE_S))[0] + 2   # two float steps up: engine smoke's own key
+# 2026-11-13 night, played: a wreck built a 12 m black tower ("a vapor chamber leaking ... Reactor 4 meltdown"): 20
+# puffs/s x 6 s = 121 alive, each grown to 6.5 m. Modal (investigations\2026-11-13-smoke\engine_smoke_options.png):
+# "A: 6 s thin trail, but make the 50 percent damage as opaque as the 50 percent damage on original". So, emitter only:
+#   0x00434a31..0x00434a41 (interval 0.3 - 0.25 d) -> ES_EVERY: x ES_EVERY_X
+#   0x00434a85 `fld1` (growth 1 m/s) + the 0.5 load -> ES_GROWC: growth ES_GROW_MS
+#   0x00434aab `addss xmm0,[2.0]` (2 m/s up) -> the address of ES_RISE_MS
+#   0x00434ada..0x00434aea (alpha (d - 0.25) x 4/3 x 0.65) -> ES_ALPHA: x min(ES_K_HALF, a - b d), the line through
+#     (0.5, ES_K_HALF) and (1.0, ES_K_FULL): ES_K_HALF solved (solve_half.py) so A's darkest point at 50 % damage equals
+#     the original game's (0.388); ES_K_FULL = the 0.5 the player saw at full damage
+ES_EVERY_X, ES_GROW_MS, ES_RISE_MS = 3.0, 0.35, 1.0
+ES_K_HALF, ES_K_FULL = 1.186, 0.5                # 11-13; ES_K_HALF still caps the darkness factor (below ~42 % damage)
+# 2026-11-20 (player: "a bit sparse now ... I hate when I see a black blob separated when the damaged car is in fast
+# pace"; modal (investigations\2026-11-20-smoke\trail_options_100.png) C "joined trail, each puff as dark as now", with
+# "darkness 0.30 at 60 percent damage, and 0.35 at 100 percent" - same at every speed, parked too). The darkness is
+# min(the 11-13 curve's darkest = stock alpha x ES_K_HALF, ES_DARK_A + ES_DARK_B d): the game's own alpha is
+# (d - 0.25) x 4/3 x 0.65 (0x005697f0, 0x005697ec), so up to ~53 % damage nothing changes (50 % = 0.257 as on 11-13),
+# then the player's straight line through their two points - it only ever rises (the 11-13 factor line peaked at 0.369
+# around 81 % and fell to 0.325 at 100 %; a factor line through the new points would peak at 0.367 at 86 %).
+ES_DARK = ((0.6, 0.30), (1.0, 0.35))
+ES_DARK_B = (ES_DARK[1][1] - ES_DARK[0][1]) / (ES_DARK[1][0] - ES_DARK[0][0])     # 0.125 per 1.0 damage
+ES_DARK_A = ES_DARK[0][1] - ES_DARK[0][0] * ES_DARK_B                              # 0.225
+# The TRAIL at speed: two puffs in a row land 0.5 x v x interval apart (a puff keeps half the car's velocity and has no
+# drag: 0x00434a8f, 0x0041cc17; car+0xc20 = the body's linear velocity, copied at 0x004536bf), so the timer alone strewed
+# 6 m blobs at 100 km/h. Now:
+#   0x00434a31 -> ES3_EVERY: interval = max(min(the 11-13 timer, 2 ES_SPACE_M / |v xz|), 1 / ES_RATE_MAX); a parked
+#     car (v = 0) keeps the timer exactly; xmm1 / xmm3 come out as the game has them
+#   0x00434b0e -> ES3_SIZE: a puff is born max(0.5 d, ES_TOUCH x gap) wide, gap = 0.5 |v xz| x the time since the last
+#     puff ([car+0x1eac]), at most ES_BORN_MAX (that timer also runs while the engine is healthy: the FIRST puff after
+#     the damage would be huge)
+ES_SPACE_M, ES_RATE_MAX, ES_TOUCH, ES_BORN_MAX = 1.0, 20.0, 0.8, 1.5
+ES3_EVERY = HL_VA + 0x1D700                      # .. +0x1D780 (117 bytes; free: after plantseed's cave, before HK_CAVE)
+ES3_SIZE = HL_VA + 0x1D780                       # .. +0x1D7D0 (74 bytes)
+ES3_DATA = HL_VA + 0x1D7D0                       # 2 x spacing, shortest interval, v^2 floor, touch / 2, widest (.. +0x1D7E4)
+ES3_2S, ES3_TMIN, ES3_V2MIN, ES3_TOUCH, ES3_BORNMAX = (ES3_DATA + 4 * i for i in range(5))
+ES_EVERY = HL_VA + 0x1DF20                       # .. +0x1DF40 (11-13's interval cave; unused since 11-20: ES3_EVERY)
+ES_GROWC = HL_VA + 0x1DF40                       # .. +0x1DF60
+ES_ALPHA = HL_VA + 0x1DF60                       # .. +0x1DFC0
+ES2_DATA = HL_VA + 0x1DFC0                       # every x, rise, growth, k a, k b, k max (.. +0x1DFD8)
+ES2_EVX, ES2_RISE, ES2_GROW, ES2_KA, ES2_KB, ES2_KMAX = (ES2_DATA + 4 * i for i in range(6))   # KA / KB: since 11-20
+# the darkness line's A (intercept) and B (slope), KMAX the 11-13 factor 1.186
+
+
+def _lg_engine():
+    fade = _s2asm(f"""
+        push eax
+        mov eax, dword ptr [esi+0x3c]
+        cmp eax, {ES_BITS:#x}
+        pop eax
+        jne stock
+        movss xmm1, dword ptr [{ES_FULL:#x}]
+        movss xmm0, dword ptr [esi+0x40]
+        comiss xmm0, xmm1
+        jbe out
+        subss xmm0, xmm1
+        divss xmm0, dword ptr [{ES_FADEW:#x}]
+        subss xmm6, xmm0
+        mulss xmm6, dword ptr [esp+0x10]
+        movss dword ptr [esp+0x10], xmm6
+        jmp out
+    stock:
+        movss xmm1, dword ptr [esi+0x3c]
+        mulss xmm1, dword ptr [0x005682f8]
+        movss xmm0, dword ptr [esi+0x40]
+        comiss xmm0, xmm1
+        jbe out
+        subss xmm0, xmm1
+        divss xmm0, xmm1
+        subss xmm6, xmm0
+        mulss xmm6, dword ptr [esp+0x10]
+        movss dword ptr [esp+0x10], xmm6
+    out:
+        jmp 0x0041cdc6
+    """, ES_FADE, ES_RECYC)
+    recyc = _s2asm(f"""
+        cmp edx, 0x100
+        jb 0x0041d6c0
+        mov edx, dword ptr [{ES_RR:#x}]
+        lea ecx, [edx+1]
+        and ecx, 0xff
+        mov dword ptr [{ES_RR:#x}], ecx
+        fld dword ptr [esp+0x14]
+        mov ecx, edx
+        imul ecx, ecx, 0x74
+        mov edx, dword ptr [esp+0x20]
+        push edx
+        mov edx, dword ptr [esp+0x1c]
+        lea ecx, [ecx+eax+0xca30]
+        mov eax, dword ptr [esp+0x20]
+        push eax
+        mov eax, dword ptr [esp+0x10]
+        push edx
+        mov edx, dword ptr [esp+0x10]
+        sub esp, 0xc
+        fstp dword ptr [esp+8]
+        fld dword ptr [esp+0x28]
+        fstp dword ptr [esp+4]
+        fld dword ptr [esp+0x24]
+        fstp dword ptr [esp]
+        push eax
+        push edx
+        call 0x0041c920
+        ret 0x20
+    """, ES_RECYC, ES_DATA)
+    data = struct.pack("<Iff", ES_BITS, LG_SMOKE_S - LG_SMOKE_FADE, LG_SMOKE_FADE)
+    every = _s2asm(f"""
+        mulss xmm1, xmm2
+        movss xmm2, dword ptr [0x0056854c]
+        subss xmm2, xmm1
+        mulss xmm2, dword ptr [{ES2_EVX:#x}]
+        sub esp, 0x20
+        movups xmmword ptr [esp], xmm1
+        movups xmmword ptr [esp+0x10], xmm3
+        movss xmm1, dword ptr [esi+0xc20]
+        mulss xmm1, xmm1
+        movss xmm3, dword ptr [esi+0xc28]
+        mulss xmm3, xmm3
+        addss xmm1, xmm3
+        maxss xmm1, dword ptr [{ES3_V2MIN:#x}]
+        sqrtss xmm1, xmm1
+        movss xmm3, dword ptr [{ES3_2S:#x}]
+        divss xmm3, xmm1
+        minss xmm2, xmm3
+        maxss xmm2, dword ptr [{ES3_TMIN:#x}]
+        movups xmm1, xmmword ptr [esp]
+        movups xmm3, xmmword ptr [esp+0x10]
+        add esp, 0x20
+        jmp 0x00434a41
+    """, ES3_EVERY, ES3_SIZE)
+    size = _s2asm(f"""
+        mulss xmm1, xmm3
+        movss xmm4, dword ptr [esi+0xc20]
+        mulss xmm4, xmm4
+        movss xmm5, dword ptr [esi+0xc28]
+        mulss xmm5, xmm5
+        addss xmm4, xmm5
+        sqrtss xmm4, xmm4
+        mulss xmm4, dword ptr [esi+0x1eac]
+        mulss xmm4, dword ptr [{ES3_TOUCH:#x}]
+        minss xmm4, dword ptr [{ES3_BORNMAX:#x}]
+        maxss xmm1, xmm4
+        movss dword ptr [esp], xmm1
+        jmp 0x00434b17
+    """, ES3_SIZE, ES3_DATA)
+    data3 = struct.pack("<5f", 2.0 * ES_SPACE_M, 1.0 / ES_RATE_MAX, 1e-4, 0.5 * ES_TOUCH, ES_BORN_MAX)
+    growc = _s2asm(f"""
+        fld dword ptr [{ES2_GROW:#x}]
+        movss xmm3, dword ptr [0x005682f8]
+        jmp 0x00434a8f
+    """, ES_GROWC, ES_ALPHA)
+    alpha = _s2asm(f"""
+        mulss xmm0, dword ptr [0x005697f0]
+        mulss xmm0, dword ptr [0x005697ec]
+        mulss xmm0, dword ptr [{ES2_KMAX:#x}]
+        movss xmm4, dword ptr [{ES2_KB:#x}]
+        mulss xmm4, xmm1
+        addss xmm4, dword ptr [{ES2_KA:#x}]
+        minss xmm0, xmm4
+        jmp 0x00434aea
+    """, ES_ALPHA, ES2_DATA)
+    data2 = struct.pack("<6f", ES_EVERY_X, ES_RISE_MS, ES_GROW_MS, ES_DARK_A, ES_DARK_B, ES_K_HALF)
+    look = [
+        (0x00434A31, bytes.fromhex("f30f59caf30f10154c855600f30f5cd1"), _s2jmp(0x00434A31, ES3_EVERY, 16),
+         f"engine smoke: a puff {ES_EVERY_X:g} x less often - or every {ES_SPACE_M:g} m driven (at most "
+         f"{ES_RATE_MAX:g} a second)"),
+        (0x00434B0E, bytes.fromhex("f30f59cbf30f110c24"), _s2jmp(0x00434B0E, ES3_SIZE, 9),
+         f"engine smoke: at speed a puff is born wide enough to touch the last one (at most {ES_BORN_MAX:g} m)"),
+        (0x00434A85, bytes.fromhex("d9e8f30f101df8825600"), _s2jmp(0x00434A85, ES_GROWC, 10),
+         f"engine smoke: grows {ES_GROW_MS:g} m/s (was 1)"),
+        (0x00434AAB, bytes.fromhex("f30f580594855600"), b"\xf3\x0f\x58\x05" + struct.pack("<I", ES2_RISE),
+         f"engine smoke: rises {ES_RISE_MS:g} m/s (was 2)"),
+        (0x00434ADA, bytes.fromhex("f30f5905f0975600f30f5905ec975600"), _s2jmp(0x00434ADA, ES_ALPHA, 16),
+         f"engine smoke: darkness min(stock x {ES_K_HALF:g}, {ES_DARK_A:g} + {ES_DARK_B:g} d) - 0.30 at 60 %, 0.35 at "
+         f"100 % damage, never darker before"),
+        (ES3_EVERY, bytes(len(every)), every, "engine smoke: the interval cave (the timer, or the distance)"),
+        (ES3_SIZE, bytes(len(size)), size, "engine smoke: the birth-width cave"),
+        (ES3_DATA, bytes(len(data3)), data3, "engine smoke: 2 x spacing, shortest interval, v^2 floor, touch / 2, widest"),
+        (ES_GROWC, bytes(len(growc)), growc, "engine smoke: the growth cave"),
+        (ES_ALPHA, bytes(len(alpha)), alpha, "engine smoke: the darkness cave"),
+        (ES2_DATA, bytes(len(data2)), data2, "engine smoke: interval x, rise, growth, darkness line"),
+    ]
+    return look + [
+        (0x00434AFC, bytes.fromhex("f30f1005a08b5600f30f5cc1"), b"\xf3\x0f\x10\x05" + struct.pack("<I", ES_LIFE)
+         + b"\x0f\x1f\x40\x00", f"damaged-engine smoke lives {LG_SMOKE_S:g} s (was 1.5 - engine damage)"),
+        (0x0041CD97, bytes.fromhex("f30f104e3cf30f590df8825600f30f1046400f2fc17618f30f5cc1f30f5ec1f30f5cf0f30f597424"
+                                   "10f30f11742410"), _s2jmp(0x0041CD97, ES_FADE, 47),
+         f"engine smoke fade: full for {LG_SMOKE_S - LG_SMOKE_FADE:g} s, then over {LG_SMOKE_FADE:g} s (other smokes: stock)"),
+        (0x0041D6B8, bytes.fromhex("81fa00010000734b"), _s2jmp(0x0041D6B8, ES_RECYC, 8),
+         "smoke pool full: re-use the next slot in turn instead of dropping the new puff"),
+        (ES_FADE, bytes(len(fade)), fade, "engine smoke: the fade cave"),
+        (ES_RECYC, bytes(len(recyc)), recyc, "smoke pool: the re-use cave"),
+        (ES_DATA, bytes(len(data) + 4), data + bytes(4), "engine smoke: life, full-until, fade window, re-use slot"),
+    ]
+
+
+def _lg_pool():
+    P = lambda v: struct.pack("<I", v)
+    n, rec = LG_N, LG_N * 0x60
+    return [
+        (0x0041CFE0, bytes.fromhex("6800c00000"), b"\x68" + P(n * 0xC0), f"dust pool: the vertex template for {n} puffs"),
+        (0x0041CFEF, bytes.fromhex("68000c0000"), b"\x68" + P(n * 12), f"dust pool: the index template for {n} puffs"),
+        (0x0041D38D, bytes.fromhex("b901040000"), b"\xb9" + P(4 * n + 1), f"dust pool: the template builder makes {n} quads"),
+        (0x0041D3E3, bytes.fromhex("6800c00000"), b"\x68" + P(n * 0xC0), "dust pool: the dust vertex buffer's size"),
+        (0x0041D424, bytes.fromhex("68000c0000"), b"\x68" + P(n * 12), "dust pool: the index buffer's size"),
+        (0x0041D469, bytes.fromhex("6800c00000"), b"\x68" + P(n * 0xC0), "dust pool: lock the whole dust vertex buffer"),
+        (0x0041D49E, bytes.fromhex("68000c0000"), b"\x68" + P(n * 12), "dust pool: lock the whole index buffer"),
+        (0x0041D4C3, bytes.fromhex("6800c00000"), b"\x68" + P(n * 0xC0), "dust pool: fill the whole dust vertex buffer"),
+        (0x0041D4E3, bytes.fromhex("b900030000"), b"\xb9" + P(n * 3), "dust pool: fill the whole index buffer"),
+        (0x0041D5A9, bytes.fromhex("6800600000"), b"\x68" + P(rec), "dust pool: clear all the records"),
+        (0x0041D5AE, bytes.fromhex("8d8e28660000"), b"\xb9" + P(LG_POOL) + b"\x90", "dust pool: the records' new home"),
+        (0x0041D682, bytes.fromhex("8d940a28660000"), b"\x8d\x92" + P(LG_POOL) + b"\x90", "dust pool: add a puff"),
+        (0x0041F06C, bytes.fromhex("8daa28660000"), b"\xbd" + P(LG_POOL) + b"\x90", "dust pool: the constructor's records"),
+        (0x0041F0B7, bytes.fromhex("c744241420000000"), bytes.fromhex("c7442414") + P(n // 8),
+         "dust pool: the constructor sets up every record (8 a turn)"),
+        (0x0041F7A5, bytes.fromhex("8dab28660000"), b"\xbd" + P(LG_POOL) + b"\x90", "dust pool: the update's records"),
+        (0x0041F7E5, bytes.fromhex("8db419c8650000"), b"\x8d\xb1" + P(LG_POOL - 0x60) + b"\x90",
+         "dust pool: the compaction's last record"),
+        (0x0041D77C, bytes.fromhex("8d9f28620000"), b"\xbb" + P(LG_VIS) + b"\x90", "dust pool: the draw's visible list"),
+        (0x0041F7BD, bytes.fromhex("8d8328620000"), b"\xb8" + P(LG_VIS) + b"\x90", "dust pool: the update's visible list"),
+    ]
+
+
+PATCHES["linger"] = _linger()
+
+# ---- tyresmoke: tyre smoke on asphalt (Milestone 3 #11, player 2026-11-01: "the game only has dust on dirt roads").
+# The car's wheel loop 0x00439030 makes DUST per wheel (0x00439394..0x00439503): surface [car+0x81c0] (map 0x0042c890
+# under the car) strictly between 0 and 0.5, speed > [0x568540], the wheel's timer [ebx-0x10] > 0.1 s, the wheel down
+# -> particle manager 0x026c3500 method 0x0041d650. The game's SMOKE particle (the engine smoke 0x00434b45) is method
+# 0x0041d6b0(pos*, vel*, size, lifetime, growth, rgba*, flag, attach), mapped by running it (record +0x44 size,
+# +0x3c life, +0x48 growth, +0x50 colour + rand 0..0.17 on RGB, +0x70 flag, +4 attach); 256 smoke particles in all.
+# PAVED is [car+0x81c0] >= 0.5, the game's own line: 0x0043a745 scrapes sparks from there up. 0 is NOT paved, it means no
+# road within reach (0x0042c890); this extra first assumed <= 0 and so smoked only far off road. Fixed 2026-11-07.
+# Hook 0x00439394 (`movss xmm0,[edi+0x81c0]`, 8 bytes): a wheel on a PAVED surface (not the dust's range) sliding
+# (Bullet skidInfo [info+0x114] < SM_SKID; marks start at 0.5), the car > SM_V km/h forward, its timer > SM_DT ->
+# one puff at the tyre's contact point (info +0x10: right on bridges too), timer reset. Then the stock dust check runs
+# as before. xmm4 = 0 is put back (the dust code relies on it).
+# 2026-11-07 (player: "that smoke ... is red black ... Maybe that smoke is used on cars with engines damaged?" - yes,
+# 0x0041d6b0 is the engine smoke; options modal: "Dirt dust, asphalt colour", "Same as dirt dust"): the puff is now the
+# DIRT DUST itself, 0x0041d650(pos*, vel*, size, 2.0, sqrt(km/h) x 0.1, rgba*), built exactly as the stock dust at
+# 0x004393e8..0x00439503 builds it: velocity = car velocity x 0.75 + 0.5 up, size = [car+0x814c] x 0.25, light
+# b = max([0x02648268], 0.25) - only the colour is asphalt smoke: b x SM_RGB, alpha SM_A (dirt dust: b x (0.40 0.30
+# 0.10), alpha 0.5 - surface = ~0.32 on a typical dirt road).
+SM_CAVE = HL_VA + 0x1C700                        # .. +0x1C8C0 (the dust call needs more room than the old cave)
+SM_DATA = HL_VA + 0x1C8C0                        # .. +0x1C900: skid, v, dt; rgb a; then run time rgba, vel, sqrt term
+SM_SKID, SM_V, SM_DT = (SM_DATA + 4 * i for i in range(3))
+SM_COL = SM_DATA + 0x10                          # r g b a (b x rgb at run time)
+SM_RGBA = SM_DATA + 0x20                         # run time: the colour handed to the dust
+SM_VEL = SM_DATA + 0x30                          # run time: vec3
+SM_TMP = SM_DATA + 0x3C                          # run time: sqrt(km/h) x 0.1
+SM_VALUES = dict(skid=0.4, v=15.0, dt=0.1)
+SM_RGB = (0.50, 0.50, 0.50)                      # grey (player 2026-11-07: 0.70 "looks like it was snowing" -> 0.5)
+SM_A = 0.25                                      # 11-07 "make it 25 percent"; 11-13 modal: "Thicker (40% opaque)";
+                                                 # 11-13 night, played: "too overwhelming ... revert the opacity" -> 25 %
+SM_SIZE_K = 0.30                                 # puff size = [car+0x814c] x this (dirt dust 0.25; 11-13: "20% bigger")
+SM_SIZEK = SM_DATA + 0x0C                        # float SM_SIZE_K (was 4 spare bytes)
+DUST_KV, DUST_UP, DUST_K, DUST_ARG2, DUST_SQ = 0x00568544, 0x005682F8, 0x00568D84, 0x00568594, 0x00568548
+DUST_LIGHT = 0x02648268
+
+
+def _tyresmoke():
+    cave = _s2asm(f"""
+        movss xmm0, dword ptr [edi+0x81c0]
+        comiss xmm0, dword ptr [0x005682f8]
+        jb back
+        cmp dword ptr [esp+ebp*4+0x64], 0
+        je back
+        mov eax, dword ptr [esp+0x14]
+        movss xmm0, dword ptr [{SM_SKID:#x}]
+        comiss xmm0, dword ptr [eax+0x114]
+        jbe back
+        movss xmm0, dword ptr [edi+0x7f70]
+        comiss xmm0, dword ptr [{SM_V:#x}]
+        jbe back
+        movss xmm0, dword ptr [ebx-0x10]
+        comiss xmm0, dword ptr [{SM_DT:#x}]
+        jbe back
+        pushad
+        movss xmm0, dword ptr [edi+0xc20]
+        mulss xmm0, dword ptr [{DUST_KV:#x}]
+        movss dword ptr [{SM_VEL:#x}], xmm0
+        movss xmm0, dword ptr [edi+0xc24]
+        mulss xmm0, dword ptr [{DUST_KV:#x}]
+        addss xmm0, dword ptr [{DUST_UP:#x}]
+        movss dword ptr [{SM_VEL + 4:#x}], xmm0
+        movss xmm0, dword ptr [edi+0xc28]
+        mulss xmm0, dword ptr [{DUST_KV:#x}]
+        movss dword ptr [{SM_VEL + 8:#x}], xmm0
+        movss xmm0, dword ptr [{DUST_LIGHT:#x}]
+        maxss xmm0, dword ptr [{DUST_K:#x}]
+        movss xmm1, dword ptr [{SM_COL:#x}]
+        mulss xmm1, xmm0
+        movss dword ptr [{SM_RGBA:#x}], xmm1
+        movss xmm1, dword ptr [{SM_COL + 4:#x}]
+        mulss xmm1, xmm0
+        movss dword ptr [{SM_RGBA + 4:#x}], xmm1
+        movss xmm1, dword ptr [{SM_COL + 8:#x}]
+        mulss xmm1, xmm0
+        movss dword ptr [{SM_RGBA + 8:#x}], xmm1
+        mov ecx, dword ptr [{SM_COL + 12:#x}]
+        mov dword ptr [{SM_RGBA + 12:#x}], ecx
+        movss xmm0, dword ptr [edi+0x7f70]
+        sqrtss xmm0, xmm0
+        mulss xmm0, dword ptr [{DUST_SQ:#x}]
+        movss dword ptr [{SM_TMP:#x}], xmm0
+        movss xmm1, dword ptr [edi+0x814c]
+        mulss xmm1, dword ptr [{SM_SIZEK:#x}]
+        push {SM_RGBA:#x}
+        push dword ptr [{SM_TMP:#x}]
+        push dword ptr [{LG_SMOKE_LIFE:#x}]
+        sub esp, 4
+        movss dword ptr [esp], xmm1
+        push {SM_VEL:#x}
+        add eax, 0x10
+        push eax
+        mov ecx, 0x026c3500
+        call 0x0041d650
+        popad
+        xorps xmm4, xmm4
+        movss dword ptr [ebx-0x10], xmm4
+    back:
+        movss xmm0, dword ptr [edi+0x81c0]
+        jmp 0x0043939c
+    """, SM_CAVE, SM_DATA)
+    v = SM_VALUES
+    data = struct.pack("<4f", v["skid"], v["v"], v["dt"], SM_SIZE_K) + struct.pack("<4f", *SM_RGB, SM_A)
+    return [
+        (0x00439394, bytes.fromhex("f30f1087c0810000"), _s2jmp(0x00439394, SM_CAVE, 8),
+         "tyre smoke: a sliding wheel on a paved surface puffs the dirt dust, in asphalt-smoke grey"),
+        (SM_CAVE, bytes(len(cave)), cave, f"tyre-smoke cave ({len(cave)} bytes)"),
+        (SM_DATA, bytes(0x40), data + bytes(0x40 - len(data)),
+         f"tyre smoke: skid < {v['skid']:g}, > {v['v']:g} km/h, a puff every {v['dt']:g} s, the dirt dust's puff "
+         f"coloured {SM_RGB[0]:g} {SM_RGB[1]:g} {SM_RGB[2]:g} x daylight, alpha {SM_A:g}, size x{SM_SIZE_K:g}, "
+         f"{LG_SMOKE_S:g} s (linger)"),
+    ]
+
+
+PATCHES["tyresmoke"] = _tyresmoke()
+
+# ---- water: real water physics (Milestone 3 #3, player 2026-11-07: "we have some speed, suddenly it is around 3 km/h
+# when we touch deeper water ... not even speed differences on how deep we gets? And, water floats real cars?";
+# options modal: "Real, by depth", "Floats, then sinks", engine keeps running). The car update 0x0043fbe0 runs ONCE
+# PER DRAWN FRAME after the physics steps (0x00425162); its water part:
+#   0x0043952e..0x00439656 a wheel under the water line: an angular kick depth x 10 per FRAME (then splash + the
+#     wheels-in-water count 0x8158 for sounds, kept);
+#   0x00439732..0x00439a29 the hull's centre under water: -10 % of the linear and angular velocity per FRAME, +0.25 m/s
+#     x depth up per FRAME (floats for ever), and the player's camera thrown into the rotating view (mode 4).
+# Now: 0x00439732 (`movss xmm1,[0x12d0df4]`, 8 bytes, ebp = 0, edi = the car) calls crdrive's cr_water(car) for
+# EVERY car every frame (water.rs: drag 0.5 rho Cd A v^2 by depth, buoyancy per corner, flooding nose first, per
+# second) and goes on at 0x00439a29 (no stock hull water, no rotating camera); 0x0043952e (`mov edx,[edi+0x8a4]`,
+# 6 bytes) skips the per-frame wheel kick to the splash. No crdrive.dll / wrong version / no cr_water: both run stock.
+WT_CAVE = HL_VA + 0x1E200                        # .. +0x1E300
+WT_CAVE2 = HL_VA + 0x1E300                       # .. +0x1E340 the wheel kick skip
+WT_DATA = HL_VA + 0x1E340                        # state, fn; then the names
+WT_STATE, WT_FN = WT_DATA, WT_DATA + 4
+WT_STR = WT_DATA + 8
+
+
+def _water():
+    s_dll = WT_STR
+    s_fn = s_dll + len(DT_DLL_NAME) + 1
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_water\0"
+    cave = _s2asm(f"""
+        cmp dword ptr [{WT_STATE:#x}], 0
+        jne ready
+        pushad
+        mov dword ptr [{WT_STATE:#x}], -1
+        call {DT_LOADER:#x}
+        cmp dword ptr [{DT_LOADED:#x}], 1
+        jne out
+        push {s_dll:#x}
+        call dword ptr [{IAT_LOADLIBRARYA:#x}]
+        test eax, eax
+        jz out
+        push {s_fn:#x}
+        push eax
+        call dword ptr [{IAT_GETPROCADDRESS:#x}]
+        test eax, eax
+        jz out
+        mov dword ptr [{WT_FN:#x}], eax
+        mov dword ptr [{WT_STATE:#x}], 1
+    out:
+        popad
+    ready:
+        cmp dword ptr [{WT_STATE:#x}], 1
+        jne stock
+        pushad
+        sub esp, 0x84
+{DT_XMM_SAVE}
+        push edi
+        call dword ptr [{WT_FN:#x}]
+        add esp, 4
+{DT_XMM_LOAD}
+        add esp, 0x84
+        popad
+        jmp 0x00439a29
+    stock:
+        movss xmm1, dword ptr [0x012d0df4]
+        jmp 0x0043973a
+    """, WT_CAVE, WT_CAVE2)
+    cave2 = _s2asm(f"""
+        cmp dword ptr [{WT_STATE:#x}], 1
+        je skip
+        mov edx, dword ptr [edi+0x8a4]
+        jmp 0x00439534
+    skip:
+        jmp 0x0043965e
+    """, WT_CAVE2, WT_DATA)
+    return [
+        (0x00439732, bytes.fromhex("f30f100df40d2d01"), _s2jmp(0x00439732, WT_CAVE, 8),
+         "water: every car's hull through crdrive.dll cr_water (real drag by depth, floats then sinks, any frame rate)"),
+        (0x0043952E, bytes.fromhex("8b97a4080000"), _s2jmp(0x0043952E, WT_CAVE2, 6),
+         "water: no per-frame wheel kick (cr_water lifts the body itself); splash + sounds kept"),
+        (WT_CAVE, bytes(len(cave)), cave, f"water cave ({len(cave)} bytes)"),
+        (WT_CAVE2, bytes(len(cave2)), cave2, f"water wheel-kick skip ({len(cave2)} bytes)"),
+        (WT_DATA, bytes(8 + len(strs)), bytes(8) + strs, "water: state, fn, crdrive.dll / cr_water"),
+    ]
+
+
+PATCHES["water"] = _water()
+
+# ---- hydrolock: water in a running engine's air intake locks it (player 2026-11-07: "can you just implement the
+# on/off value, because I want to experiment with engine hydrolock too? And make sure if the car resets back at the
+# ground, even the racers, will bring the engine back normal"). crdrive drive.rs hydro_step (called from cr_water,
+# every car every frame): the intake 0.35 m over the front hard points, a running engine swallows water (misfires,
+# then the crank stops dead: ~1.7 s at idle, ~0.6 s near the redline); a car the game puts back (more than 3 m in one
+# drive step: reset key, race reset, respawn) runs again and is dry. Only the flag here: settings +28.
+PATCHES["hydrolock"] = [
+    (DT_SETTINGS + 28, struct.pack("<I", 0), struct.pack("<I", 1),
+     "hydrolock: a running engine whose air intake goes under water locks until the car is put back (crdrive.dll)"),
+]
+
+# ---- echoes: real echoes of the engine sounds off buildings and hills (player 2026-11-08: "is it possible to make
+# echoes? I mean the distant vehicle will sound echo like, true to real life, and the sound bouncing on them terrains
+# and buildings"; "lets do this. Engine sounds for now, and static buildings and terrain"; options modal: engines heard
+# to 100 m, a "Real echoes" box + a strength slider). crdrive echo.rs: every engine voice (engineloop's own DirectSound
+# 3D buffer) gets a muffled twin and two echo voices - duplicates of a low-passed copy of its sample. An echo voice
+# stands at the car's mirror image in a wall (a building's box face, or a hill face round the camera) and plays the
+# car's pitch and volume of (extra path / 343 m/s) ago, so revs echo back late, from the wall's side; the first voice
+# takes the loudest reflection, the second the loudest late one (>= 50 ms: heard as a repeat). A building between the
+# car and the camera: the voice drops 18 dB and the dull twin takes over. Here:
+#   0x0046e709 (`mov ecx,esi; call 0x46e1e0`, 7 bytes: right after the engine voices' update 0x0046cd60 in the audio
+#     frame 0x0046e6c0, esi = CAudioManager) -> cr_echo_frame(mgr)
+#   0x0046c458 (`mov [ebx+0x4048],1`, 10 bytes, in "pause all sounds" 0x0046c420) -> cr_echo_pause(): the audio frame
+#     does not run while paused, the echo voices must stop with the rest
+#   engines heard to 100 m (was 50): the acquire / keep checks 0x00434b6b, 0x00434bc2, 0x0046d677, the release
+#     0x0046cf27 and the engine voices' max distance 0x0046cbc0 read EC_RANGE instead of the shared 50.0 at 0x00568f58
+#     (horns, skids and everything else keep 50)
+#   settings +32 = 1 (on), +36 = the strength (1.0 = the physics, up to 4.0). No crdrive.dll / no exports: no echoes
+#   (range 100 m).
+# Round 2 (player 2026-11-08: "I don't hear the echoes" on laptop speakers, "maybe adding tire screeching sound and the
+# crashing sound as echo is better"): the echoes' copy keeps its highs (a concrete facade absorbs 1-2 % at every
+# pitch; only the round-the-building twin is dull); crashes (Imp, player 0x0046d180) and tyre screech (WhS, 0x0046d310)
+# get one-shot echoes - their MP3s decoded in crdrive through Windows' ACM codec; the slider goes to 400 %. DLL only.
+EC_CAVE = HL_VA + 0x1E400                        # .. +0x1E500 the frame door
+EC_CAVE2 = HL_VA + 0x1E500                       # .. +0x1E5C0 the pause door
+EC_DATA = HL_VA + 0x1E5C0                        # state, fn frame, fn pause, range; then the names (.. +0x1E800 free)
+EC_STATE, EC_FN, EC_FN2, EC_RANGE = EC_DATA, EC_DATA + 4, EC_DATA + 8, EC_DATA + 12
+EC_STR = EC_DATA + 16
+EC_RANGE_M = 100.0
+# (instruction, offset of its [0x00568f58] operand, what it is)
+EC_RANGE_SITES = ((0x00434B6B, 4, "a car gets an engine voice inside it"),
+                  (0x00434BC2, 4, "a car's engine sound is worked out inside it"),
+                  (0x0046D677, 3, "the voice table hands out voices inside it"),
+                  (0x0046CF27, 3, "an engine voice is released past it"),
+                  (0x0046CBC0, 2, "the engine voices' 3D max distance"))
+ECHO_RANGE, ECHO_DEFAULT = (0, 400), 100       # 2026-11-08 options modal: "Up to 400 %" (crdrive: x the 3D min distance)
+ECHO_PCT = ECHO_DEFAULT
+
+
+def set_echoes(pct):
+    """(Re)build PATCHES['echoes'] for an echo strength in % (100 = the physics)."""
+    global ECHO_PCT
+    lo, hi = ECHO_RANGE
+    if not lo <= float(pct) <= hi:
+        raise ValueError(f"echo strength {pct} % is outside {lo}..{hi}")
+    ECHO_PCT = float(pct)
+    s_dll = EC_STR
+    s_frame = s_dll + len(DT_DLL_NAME) + 1
+    s_pause = s_frame + len("cr_echo_frame") + 1
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_echo_frame\0" + b"cr_echo_pause\0"
+    cave = _s2asm(f"""
+        cmp dword ptr [{EC_STATE:#x}], 0
+        jne ready
+        pushad
+        mov dword ptr [{EC_STATE:#x}], -1
+        call {DT_LOADER:#x}
+        cmp dword ptr [{DT_LOADED:#x}], 1
+        jne out
+        push {s_dll:#x}
+        call dword ptr [{IAT_LOADLIBRARYA:#x}]
+        test eax, eax
+        jz out
+        mov ebx, eax
+        push {s_frame:#x}
+        push ebx
+        call dword ptr [{IAT_GETPROCADDRESS:#x}]
+        test eax, eax
+        jz out
+        mov dword ptr [{EC_FN:#x}], eax
+        push {s_pause:#x}
+        push ebx
+        call dword ptr [{IAT_GETPROCADDRESS:#x}]
+        test eax, eax
+        jz out
+        mov dword ptr [{EC_FN2:#x}], eax
+        mov dword ptr [{EC_STATE:#x}], 1
+    out:
+        popad
+    ready:
+        cmp dword ptr [{EC_STATE:#x}], 1
+        jne orig
+        pushad
+        sub esp, 0x84
+{DT_XMM_SAVE}
+        push esi
+        call dword ptr [{EC_FN:#x}]
+        add esp, 4
+{DT_XMM_LOAD}
+        add esp, 0x84
+        popad
+    orig:
+        mov ecx, esi
+        call 0x0046e1e0
+        jmp 0x0046e710
+    """, EC_CAVE, EC_CAVE2)
+    cave2 = _s2asm(f"""
+        cmp dword ptr [{EC_STATE:#x}], 1
+        jne porig
+        pushad
+        sub esp, 0x84
+{DT_XMM_SAVE}
+        call dword ptr [{EC_FN2:#x}]
+{DT_XMM_LOAD}
+        add esp, 0x84
+        popad
+    porig:
+        mov dword ptr [ebx+0x4048], 1
+        jmp 0x0046c462
+    """, EC_CAVE2, EC_DATA)
+    assert EC_STR + len(strs) <= HL_VA + 0x1E800
+    PATCHES["echoes"] = [
+        (0x0046E709, bytes.fromhex("8bcee8d0faffff"), _s2jmp(0x0046E709, EC_CAVE, 7),
+         "echoes: each audio frame, the engine voices' echoes (crdrive.dll cr_echo_frame)"),
+        (0x0046C458, bytes.fromhex("c7834840000001000000"), _s2jmp(0x0046C458, EC_CAVE2, 10),
+         "echoes: pausing the game's sounds stops the echo voices too"),
+    ] + [
+        (a + off, struct.pack("<I", 0x00568F58), struct.pack("<I", EC_RANGE),
+         f"engines heard to {EC_RANGE_M:g} m (was 50): {what}") for a, off, what in EC_RANGE_SITES
+    ] + [
+        (EC_CAVE, bytes(len(cave)), cave, f"echoes: frame door ({len(cave)} bytes)"),
+        (EC_CAVE2, bytes(len(cave2)), cave2, f"echoes: pause door ({len(cave2)} bytes)"),
+        (EC_DATA, bytes(16 + len(strs)), struct.pack("<IIIf", 0, 0, 0, EC_RANGE_M) + strs,
+         f"echoes: state, functions, the {EC_RANGE_M:g} m engine range, crdrive.dll / cr_echo_frame / cr_echo_pause"),
+        (DT_SETTINGS + 32, struct.pack("<I", 0), struct.pack("<I", 1), "echoes on (crdrive.dll reads it)"),
+        (DT_SETTINGS + 36, struct.pack("<I", 0), struct.pack("<f", ECHO_PCT / 100.0),
+         f"echo strength {ECHO_PCT:g} % (100 = the physics)"),
+    ]
+
+
+try:
+    set_echoes(_saved("echo_strength_pct", ECHO_DEFAULT))
+except ImportError:
+    pass
+
+# ---- keeplinks: the game keeps the AI traffic links saved in GlobalRoute.dat (World Editor tool 9, player 2026-11-08:
+# "DO NOT AUTO CONNECT THAT FRICKING YELLOW LINE THAT CONNECTS BETWEEN RED BOXES! ... I can connect the yellow line from
+# 1 red box to other, or remove it. I can add 1 red boxes anywhere I want"). At load (0x0042be15) the game threw the
+# saved links away and linked every traffic cell (kind 3) to every TOUCHING one: no link between boxes apart, no box
+# beside another without a link. Now 0x0042be3f (`lea esi,[edx-1]; lea ecx,[edx+1]`, 6 bytes, eax = the cell's record,
+# ebp = the map) keeps the cell's saved links: each pointer, saved with the file's base 0x01967a20 (or already live),
+# becomes the live address; a link kept only if it lands exactly on a record that IS a traffic cell, else that cell's
+# links are cleared (never a wild pointer). Degree over 4 is cut to 4. The road-cell count goes on as before. The
+# shipped file's saved links ARE what the old rebuild made (crworld grid test
+# rebuilding_the_whole_real_map_reproduces_the_file_exactly), so the shipped map drives exactly as before. Pavement
+# (kind 4) is rebuilt as before.
+KL_CAVE = HL_VA + 0x1E600                        # .. +0x1E700
+KL_DISK_BASE = 0x01967A20
+KL_BYTES = 600 * 600 * 48
+
+
+def keeplinks_code(at, limit):
+    """the cave, assembled at `at` (racemod: HL; the World Editor's own exe: its .crvw section)"""
+    return _s2asm(f"""
+        push eax
+        push ebx
+        push edi
+        movzx ecx, byte ptr [eax+0x20]
+        cmp ecx, 4
+        jbe kl_n
+        mov ecx, 4
+        mov byte ptr [eax+0x20], 4
+    kl_n:
+        lea esi, [eax+0x10]
+        lea ebx, [ebp+0x1b98a0]
+        mov edi, ecx
+    kl_loop:
+        test edi, edi
+        jz kl_done
+        mov eax, dword ptr [esi]
+        sub eax, {KL_DISK_BASE:#x}
+        cmp eax, {KL_BYTES:#x}
+        jb kl_off
+        mov eax, dword ptr [esi]
+        sub eax, ebx
+        cmp eax, {KL_BYTES:#x}
+        jae kl_bad
+    kl_off:
+        push eax
+        push edx
+        xor edx, edx
+        mov ecx, 48
+        div ecx
+        test edx, edx
+        pop edx
+        pop eax
+        jnz kl_bad
+        add eax, ebx
+        cmp byte ptr [eax], 3
+        jne kl_bad
+        mov dword ptr [esi], eax
+        add esi, 4
+        dec edi
+        jmp kl_loop
+    kl_bad:
+        mov eax, dword ptr [esp+8]
+        mov byte ptr [eax+0x20], 0
+    kl_done:
+        pop edi
+        pop ebx
+        pop eax
+        jmp 0x0042beda
+    """, at, limit)
+
+
+_kl = keeplinks_code(KL_CAVE, KL_CAVE + 0x100)
+# 2026-11-22 the player's crash (0xC0000094 integer divide by zero at 0x0043e0f7: "sixth gear while upside down and gas
+# to metal, and press reset"): the reset 0x0043df30 (esi = car) takes the nearest traffic box 0x0042c5d0(3, car+0xa18,
+# 200) and faces the car at a random one of its links, `rand() % byte [box+0x20]` - with the saved links kept, a box can
+# have NONE (the player's map: cells 308917 at (871.5, 20.5, -857.8), 3.4 m from the crash, and 98360; the factory map
+# has none). 0x0043e0f2..0x0043e0fd -> RS_CAVE: links -> as before; no links -> the car still goes onto that box,
+# facing the way it pointed: a stand-in box RS_NODE = the box + 4 m x the car's forward (x, z) (+0x20 / +0x28) + 1 cm
+# (never the very same point, even nose-up). 0x0043c280 then places it as for any other box.
+RS_CAVE = HL_VA + 0x1D420                        # .. +0x1D4E0 (free: after BA_T's vec3 at 0x1D400, before NO_CAVE)
+RS_NODE = HL_VA + 0x1D4E0                        # .. +0x1D4F0 the stand-in box: +4 x, +8 y, +0xc z (written at run time)
+RS_K = HL_VA + 0x1D4F0                           # 4.0 m ahead, 0.01 m nudge (.. +0x1D4F8)
+_rs = _s2asm(f"""
+        movzx ecx, byte ptr [edi+0x20]
+        test ecx, ecx
+        jz lone
+        cdq
+        idiv ecx
+        mov edi, dword ptr [edi+edx*4+0x10]
+        jmp 0x0043e0fd
+    lone:
+        sub esp, 0x10
+        movups xmmword ptr [esp], xmm1
+        movss xmm1, dword ptr [{RS_K:#x}]
+        movss xmm0, dword ptr [esi+0x20]
+        mulss xmm0, xmm1
+        addss xmm0, dword ptr [edi+4]
+        movss dword ptr [{RS_NODE + 4:#x}], xmm0
+        movss xmm0, dword ptr [edi+8]
+        movss dword ptr [{RS_NODE + 8:#x}], xmm0
+        movss xmm0, dword ptr [esi+0x28]
+        mulss xmm0, xmm1
+        addss xmm0, dword ptr [edi+0xc]
+        addss xmm0, dword ptr [{RS_K + 4:#x}]
+        movss dword ptr [{RS_NODE + 0xc:#x}], xmm0
+        movups xmm1, xmmword ptr [esp]
+        add esp, 0x10
+        mov edi, {RS_NODE:#x}
+        jmp 0x0043e0fd
+""", RS_CAVE, RS_NODE)
+assert HL_VA + 0x1D40C <= RS_CAVE and RS_K + 8 <= HL_VA + 0x1D600     # BA_T's end .. NO_CAVE (both defined further down)
+# 2026-11-26: the SAME divide-by-no-links sits in the race course walker 0x00432b40 (its only caller: race setup
+# 0x00440570): start = the nearest yellow box within 10 cells of the billboard 0x0042c5d0(3, pos, 10), then
+# `rand() % byte [box+0x20]` at 0x00432b92 - the walker's own loop already gives up on a box with no links
+# (0x00432c45..), only its START box is unchecked. Proven in racesim (real walker, the player's World.pak, keeplinks
+# + linkpath): 2 start spots by the lone box (560,163) -> EMU FAULT at the idiv 0x00432b97. Every other caller of
+# 0x0042c5d0 (0x4316b0, 0x432760, 0x442c90, 0x44aba0, 0x44b7d0, 0x44c1f0) checks the count or reads only the
+# position. 0x00432b92..0x00432b99 -> WG_CAVE: links -> as before (the same course, byte for byte); no links -> undo
+# the walker's push ebx / push esi and leave through ITS OWN "no box" exit 0x00432b83 with eax = 0 (pop edi, pop ebp,
+# add esp 0x44, ret 0x10) = no course from that billboard, the stock dead-end result.
+WG_CAVE = RS_K + 0x10                            # +0x1D500 .. +0x1D540 (free and zero up to NO_CAVE +0x1D600)
+_wg = _s2asm("""
+        movzx ecx, byte ptr [edi+0x20]
+        test ecx, ecx
+        jz none
+        cdq
+        idiv ecx
+        jmp 0x00432b99
+    none:
+        pop esi
+        pop ebx
+        xor eax, eax
+        jmp 0x00432b83
+""", WG_CAVE, WG_CAVE + 0x40)
+assert WG_CAVE == HL_VA + 0x1D500 and WG_CAVE + 0x40 <= HL_VA + 0x1D600
+PATCHES["keeplinks"] = [
+    (0x0042BE3F, bytes.fromhex("8d72ff8d4a01"), _s2jmp(0x0042BE3F, KL_CAVE, 6),
+     "AI traffic links: the game keeps the links saved in the map (World Editor tool 9) instead of linking every touching box"),
+    (KL_CAVE, bytes(len(_kl)), _kl, f"keeplinks cave ({len(_kl)} bytes)"),
+    (0x0043E0F2, bytes.fromhex("0fb64f2099f7f98b7c9710"), _s2jmp(0x0043E0F2, RS_CAVE, 11),
+     "reset next to a traffic box with no links: no divide by zero, the car faces the way it pointed"),
+    (RS_CAVE, bytes(len(_rs)), _rs, f"reset guard cave ({len(_rs)} bytes)"),
+    (RS_NODE, bytes(24), bytes(16) + struct.pack("<2f", 4.0, 0.01), "reset guard: the stand-in box, 4 m, 1 cm"),
+    (0x00432B92, bytes.fromhex("0fb64f2099f7f9"), _s2jmp(0x00432B92, WG_CAVE, 7),
+     "race course start next to a traffic box with no links: no divide by zero, no course from that billboard"),
+    (WG_CAVE, bytes(len(_wg)), _wg, f"race walk guard cave ({len(_wg)} bytes)"),
+]
+
+# ---- World Editor exe extras of 2026-11-12 (player's choices after the 11-11 report; specs in
+# investigations\2026-11-11\inv_cliff.txt, inv_tool9.txt, inv_bridge.txt section B, inv_gizmo.txt section 9).
+# Each is built by a function of its cave address, so the World Editor's own exe (re-tools\viewerpatch.py) puts the
+# SAME code in its .crvw section: RELOCATABLE below. Caves here: .crhl +0x1E800..+0x1F200 (free, after keeplinks).
+#
+# tallland: the land's collision ceiling 81 m -> 241 m, and no endless "GetExactAltitude() error!" MessageBox.
+# The terrain is ONE Bullet btHeightfieldTerrainShape built at 0x00430850 with maxHeight = MaxAlt (80, LandscapeData.obj)
+# x [0x00568594] (2.0): its box is Y -81..+81 and wheels + bodies above 81 m find no ground (the player's cliffs, 86.7 and
+# 89.2 m: the car fell). GetExactAltitude 0x0042b9c0 (traffic, people, objects, camera) casts its ray from MaxAlt x 2.0 =
+# 160 m: ground above that missed both triangles and the miss path 0x0042bd02 showed the MessageBox EVERY call (the player:
+# "it throws an error indefinitely ... I have to Alt-F4"). Now the four multipliers (0x0043091E heightfield, 0x0042BC21 /
+# 0x0042BC5D / 0x0042BCA2 the ray's start and both results) read a private K = 6.0: box Y +-241, ray from 480 m. The sea
+# (MaxAlt x 0.08) and every other MaxAlt reader are untouched. The miss path returns the bilinear AltitudeMap height of the
+# ray's x, z (the same blend as crworld terrain::height) instead of the MessageBox + 0. The World Editor reads K through
+# the pointer at 0x0043091E (!= 0x00568594 = this patch is in).
+TL_CAVE = HL_VA + 0x1E800                        # .. +0x1E8F0 the miss path; +0xF0 K, 0.001; +0xF8 box bottom, height
+TALL_K = 6.0
+# 2026-11-19 (player: "if we above 80 meters, if we look up, the terrain that still visible is disappearing ... worse the
+# further we go ... at like 80 to 90 meters, we need to really look up for it to disappear. The collision is fine"): every
+# 120 m land part is drawn only if its 8 box CORNERS (part+0x5350, 12 bytes each) pass the view test (0x0042b5c0 / 0x0042b62c
+# -> 0x004014d0 -> part+0x110; the grass groups keep a pointer to the same corners, 0x0042ed7e -> 0x00450e70). 0x00428f30
+# builds them from min.y = 0 (0x00428f75) and size.y = MaxAlt 80 (0x00428fd5 -> max, size +0x53b4): land over 80 m is cut
+# off as soon as the box leaves the view, i.e. when looking up. Only the CORNERS change: their bottom y comes from
+# TL_BOX_BOTTOM (the two `mov edx, [esi+0x533c]` at 0x004290DA / 0x004291D5) and their height from TL_BOX_HEIGHT (the
+# `movss xmm0, [esi+0x53b4]` at 0x00429181), same lengths, no cave code. min / max / size / centre / radius stay as they
+# were: the part streaming (0x00431c58), the land LOD and the distance tests (0x0042b0e9 / 0x0042b359, centre + radius) do
+# not change. -40 .. 260: under the editor's lowest land (-20) and over the collision ceiling (241).
+TL_BOX_BOTTOM, TL_BOX_HEIGHT = -40.0, 300.0
+TL_BOX_SITES = ((0x004290DA, "8b963c530000", "8b15", "bottom corners 0-3 (first read)"),
+                (0x004291D5, "8b963c530000", "8b15", "bottom corner 6 (second read)"),
+                (0x00429181, "f30f1086b4530000", "f30f1005", "top corners 4-7: bottom + this height"))
+TL_SITES = (0x0043091E, 0x0042BC21, 0x0042BC5D, 0x0042BCA2)
+TL_FACTORY_K = 0x00568594                        # .rdata 2.0
+
+
+def tallland_patches(base):
+    data = base + 0xF0
+    cave = _s2asm(f"""
+        movss xmm2, dword ptr [esi+0x100]
+        mulss xmm2, dword ptr [0x005682f8]
+        movss xmm3, dword ptr [0x005682c4]
+        divss xmm3, dword ptr [esi+0x110]
+        movss xmm0, dword ptr [esp+0x10]
+        addss xmm0, xmm2
+        mulss xmm0, xmm3
+        movss xmm1, xmm2
+        subss xmm1, dword ptr [esp+0x18]
+        mulss xmm1, xmm3
+        mov eax, dword ptr [esi+0x104]
+        dec eax
+        cvtsi2ss xmm4, eax
+        subss xmm4, dword ptr [{data + 4:#x}]
+        xorps xmm5, xmm5
+        maxss xmm0, xmm5
+        minss xmm0, xmm4
+        maxss xmm1, xmm5
+        minss xmm1, xmm4
+        cvttss2si ecx, xmm0
+        cvttss2si edx, xmm1
+        cvtsi2ss xmm5, ecx
+        subss xmm0, xmm5
+        cvtsi2ss xmm5, edx
+        subss xmm1, xmm5
+        imul edx, dword ptr [esi+0x104]
+        add edx, ecx
+        lea eax, [esi+edx*4+0x215c]
+        mov ecx, dword ptr [esi+0x104]
+        movss xmm4, dword ptr [eax]
+        movss xmm5, dword ptr [eax+4]
+        subss xmm5, xmm4
+        mulss xmm5, xmm0
+        addss xmm4, xmm5
+        movss xmm2, dword ptr [eax+ecx*4]
+        movss xmm3, dword ptr [eax+ecx*4+4]
+        subss xmm3, xmm2
+        mulss xmm3, xmm0
+        addss xmm2, xmm3
+        subss xmm2, xmm4
+        mulss xmm2, xmm1
+        addss xmm4, xmm2
+        movss dword ptr [esp+0x5c], xmm4
+        fld dword ptr [esp+0x5c]
+        pop esi
+        add esp, 0x54
+        ret 4
+    """, base, data)
+    return [(a, struct.pack("<I", TL_FACTORY_K), struct.pack("<I", data),
+             f"tall land: x{TALL_K:g} instead of x2 at 0x{a:08X} ("
+             + ("terrain collision box Y +-241 m, was 81" if a == 0x0043091E else "GetExactAltitude ray from 480 m, was 160")
+             + ")") for a in TL_SITES] + [
+        (0x0042BD02, bytes.fromhex("6a0068fc945600"), _s2jmp(0x0042BD02, base, 7),
+         "GetExactAltitude miss: the land's own height instead of the endless 'GetExactAltitude() error!' MessageBox"),
+        (base, bytes(len(cave)), cave, f"tall land: the miss path's bilinear height ({len(cave)} bytes)"),
+        (data, bytes(8), struct.pack("<2f", TALL_K, 0.001), f"tall land: K = {TALL_K:g}"),
+        (data + 8, bytes(8), struct.pack("<2f", TL_BOX_BOTTOM, TL_BOX_HEIGHT),
+         f"tall land: the land parts' view-test corners from {TL_BOX_BOTTOM:g} m, {TL_BOX_HEIGHT:g} m tall (was 0, 80)"),
+    ] + [(a, bytes.fromhex(old), bytes.fromhex(op) + struct.pack("<I", data + 8 + (4 if op == "f30f1005" else 0)),
+          f"tall land: land part view test, {what}") for a, old, op, what in TL_BOX_SITES]
+
+
+PATCHES["tallland"] = tallland_patches(TL_CAVE)
+
+# linkpath (needs keeplinks): the pathfinder and the box lookup know the saved links and the levels (player 2026-11-12:
+# "AI links = BOTH": new traffic and races follow the links you made, and boxes on another level are ignored).
+# A* 0x0042d260 (spawn routes 0x00431350, race smoothing 0x00432d3a / 0x00432dca, pedestrians, police, camera) stepped only
+# between TOUCHING boxes of the search's kinds and never read the links: tool-9 boxes clicked apart (and a bridge deck line
+# that skips the street below with long links) were islands, so no new traffic and no race billboards there.
+#   0x0042D4BF (the 3x3 kind test): a touching neighbour more than 10 m above / below the current box is refused, when BOTH
+#              boxes are kind 2..4 (route cells; kind 0/1 'ground' records carry y = 0 or the land, and the shipped map
+#              has 1758 kind 1 / kind 3 pairs over 10 m apart: police (kinds 1..4) keep the factory rule there).
+#              Shipped map: the largest step between touching kind 2..4 boxes is 8.10 m, so nothing changes.
+#   0x0042D758 (after the 3x3 loop, before the found-test): ALSO expand the current box's saved links (+0x10 list, +0x20
+#              count, only from a kind-3 box: the links keeplinks kept) to boxes of the search's kinds that do NOT touch it
+#              (or touch it but were refused by the 10 m rule), cost round(2.5 x 3-D distance in m) + the stock kind
+#              penalty, exactly the stock open-list code (new node / cheaper path, the same heap sift). Shipped map: every
+#              link joins touching boxes, so nothing changes.
+#   0x0042D850 (the box nearest a point: route rebuild from a car, spawns, people, police): its own cell's box and the ring
+#              candidates count only within 10 m in y of the query point (kinds 2..4). If that finds nothing at all, the
+#              lookup runs again exactly as stock (an airborne car still finds its road). The flag rides in bit 8 of the
+#              kind-min argument, which the stock code compares as a byte only.
+LP_CAVE = HL_VA + 0x1E900                        # .. +0x1F000: data, then the five caves back to back
+LP_YRULE_M = 10.0
+
+
+def linkpath_patches(base):
+    D = base
+    TEN, MTEN, K, HALF = D, D + 4, D + 8, D + 12
+    end = base + 0x700
+    at = lambda prev, code: (prev + len(code) + 15) & ~15
+    Y = D + 0x10
+    y = _s2asm(f"""
+        mov cl, byte ptr [edi]
+        cmp cl, byte ptr [esp+0x68]
+        jb y_skip
+        cmp cl, byte ptr [esp+0x6c]
+        ja y_skip
+        cmp cl, 2
+        jb y_take
+        push edx
+        push ecx
+        mov eax, dword ptr [esp+0x20]
+        imul eax, eax, 600
+        add eax, dword ptr [esp+0x18]
+        lea eax, [eax+eax*2]
+        shl eax, 4
+        add eax, dword ptr [esp+0x40]
+        cmp byte ptr [eax+0x1b98a0], 2
+        jb y_near
+        sub esp, 16
+        movups xmmword ptr [esp], xmm0
+        movss xmm0, dword ptr [eax+0x1b98a8]
+        subss xmm0, dword ptr [edi+8]
+        comiss xmm0, dword ptr [{TEN:#x}]
+        jp y_nearx
+        ja y_farx
+        comiss xmm0, dword ptr [{MTEN:#x}]
+        jb y_farx
+    y_nearx:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+    y_near:
+        pop ecx
+        pop edx
+    y_take:
+        jmp 0x0042d4d5
+    y_farx:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+        pop ecx
+        pop edx
+    y_skip:
+        jmp 0x0042d70e
+    """, Y, end)
+    L = at(Y, y)
+    links = _s2asm(f"""
+        push ebp
+        mov ebp, esp
+        sub esp, 0x60
+        movups xmmword ptr [esp], xmm0
+        movups xmmword ptr [esp+0x10], xmm1
+        mov eax, dword ptr [ebp+0x3c]
+        add eax, 0x1b98a0
+        mov dword ptr [ebp-0xc], eax
+        mov ecx, dword ptr [ebp+0x1c]
+        imul ecx, ecx, 600
+        add ecx, dword ptr [ebp+0x14]
+        lea ecx, [ecx+ecx*2]
+        shl ecx, 4
+        add ecx, eax
+        mov dword ptr [ebp-8], ecx
+        cmp byte ptr [ecx], 3
+        jne lk_out
+        mov dword ptr [ebp-4], 0
+    lk_next:
+        mov ecx, dword ptr [ebp-8]
+        movzx eax, byte ptr [ecx+0x20]
+        cmp eax, 4
+        jbe lk_n4
+        mov eax, 4
+    lk_n4:
+        mov edx, dword ptr [ebp-4]
+        cmp edx, eax
+        jae lk_out
+        inc dword ptr [ebp-4]
+        mov edi, dword ptr [ecx+edx*4+0x10]
+        mov eax, edi
+        sub eax, dword ptr [ebp-0xc]
+        cmp eax, 0x107ac00
+        jae lk_next
+        xor edx, edx
+        mov esi, 48
+        div esi
+        test edx, edx
+        jnz lk_next
+        xor edx, edx
+        mov esi, 600
+        div esi
+        mov dword ptr [ebp-0x10], edi
+        mov dword ptr [ebp-0x14], edx
+        mov dword ptr [ebp-0x18], eax
+        mov cl, byte ptr [edi]
+        cmp cl, byte ptr [ebp+0x6c]
+        jb lk_next
+        cmp cl, byte ptr [ebp+0x70]
+        ja lk_next
+        sub edx, dword ptr [ebp+0x14]
+        sub eax, dword ptr [ebp+0x1c]
+        lea esi, [edx+1]
+        cmp esi, 2
+        ja lk_far
+        lea esi, [eax+1]
+        cmp esi, 2
+        ja lk_far
+        or edx, eax
+        jz lk_next
+        cmp cl, 2
+        jb lk_next
+        mov ecx, dword ptr [ebp-8]
+        movss xmm0, dword ptr [ecx+8]
+        subss xmm0, dword ptr [edi+8]
+        comiss xmm0, dword ptr [{TEN:#x}]
+        jp lk_next
+        ja lk_far
+        comiss xmm0, dword ptr [{MTEN:#x}]
+        jae lk_next
+    lk_far:
+        mov eax, dword ptr [ebp-0x14]
+        imul eax, eax, 601
+        add eax, dword ptr [ebp-0x18]
+        shl eax, 2
+        mov dword ptr [ebp-0x1c], eax
+        mov edx, dword ptr [eax+0xea7580]
+        cmp edx, dword ptr [0x590364]
+        je lk_next
+        mov ecx, dword ptr [ebp-8]
+        mov edi, dword ptr [ebp-0x10]
+        movss xmm0, dword ptr [edi+4]
+        subss xmm0, dword ptr [ecx+4]
+        mulss xmm0, xmm0
+        movss xmm1, dword ptr [edi+8]
+        subss xmm1, dword ptr [ecx+8]
+        mulss xmm1, xmm1
+        addss xmm0, xmm1
+        movss xmm1, dword ptr [edi+0xc]
+        subss xmm1, dword ptr [ecx+0xc]
+        mulss xmm1, xmm1
+        addss xmm0, xmm1
+        sqrtss xmm0, xmm0
+        mulss xmm0, dword ptr [{K:#x}]
+        addss xmm0, dword ptr [{HALF:#x}]
+        cvttss2si eax, xmm0
+        cmp eax, 1
+        jge lk_c1
+        mov eax, 1
+    lk_c1:
+        mov cl, byte ptr [edi]
+        test cl, cl
+        jne lk_p1
+        add eax, 24
+    lk_p1:
+        cmp cl, 1
+        jne lk_p2
+        add eax, 12
+    lk_p2:
+        cmp cl, 4
+        jne lk_p3
+        add eax, 6
+    lk_p3:
+        mov ecx, dword ptr [ebp+0x38]
+        add eax, dword ptr [ecx+0x9225a0]
+        mov dword ptr [ebp-0x20], eax
+        mov esi, dword ptr [ebp-0x1c]
+        mov ecx, dword ptr [0x590364]
+        dec ecx
+        cmp edx, ecx
+        je lk_open
+        inc dword ptr [ebp+0x28]
+        mov eax, dword ptr [ebp+0x28]
+        mov dword ptr [ebx*4+0x5b370c], eax
+        mov ecx, dword ptr [ebp-0x14]
+        mov dword ptr [eax*4+0x1008148], ecx
+        mov ecx, dword ptr [ebp-0x18]
+        mov dword ptr [eax*4+0xa837a8], ecx
+        sub ecx, dword ptr [ebp+0x60]
+        mov edx, ecx
+        sar edx, 31
+        xor ecx, edx
+        sub ecx, edx
+        mov edi, dword ptr [ebp-0x14]
+        sub edi, dword ptr [ebp+0x5c]
+        mov edx, edi
+        sar edx, 31
+        xor edi, edx
+        sub edi, edx
+        add ecx, edi
+        lea ecx, [ecx+ecx*4]
+        add ecx, ecx
+        mov edx, dword ptr [ebp-0x20]
+        mov dword ptr [esi+0x9225a0], edx
+        mov dword ptr [eax*4+0xbe30b0], ecx
+        add ecx, edx
+        mov dword ptr [eax*4+0x7c2c90], ecx
+        mov ecx, dword ptr [ebp+0x14]
+        mov dword ptr [esi+0xd469b8], ecx
+        mov ecx, dword ptr [ebp+0x1c]
+        mov dword ptr [esi+0x1167a50], ecx
+        mov ecx, dword ptr [0x590364]
+        dec ecx
+        mov dword ptr [esi+0xea7580], ecx
+        lea ecx, [ebx+1]
+        test ebx, ebx
+        je lk_grown
+    lk_up:
+        mov eax, ecx
+        cdq
+        sub eax, edx
+        sar eax, 1
+        mov edx, dword ptr [ecx*4+0x5b3708]
+        mov edi, dword ptr [edx*4+0x7c2c90]
+        mov esi, dword ptr [eax*4+0x5b3708]
+        cmp edi, dword ptr [esi*4+0x7c2c90]
+        jg lk_grown
+        mov dword ptr [eax*4+0x5b3708], edx
+        mov dword ptr [ecx*4+0x5b3708], esi
+        mov ecx, eax
+        cmp ecx, 1
+        jne lk_up
+    lk_grown:
+        inc ebx
+        jmp lk_next
+    lk_open:
+        mov eax, dword ptr [ebp-0x20]
+        cmp eax, dword ptr [esi+0x9225a0]
+        jge lk_next
+        mov ecx, dword ptr [ebp+0x1c]
+        mov dword ptr [esi+0x1167a50], ecx
+        mov ecx, dword ptr [ebp+0x14]
+        mov dword ptr [esi+0xd469b8], ecx
+        mov dword ptr [esi+0x9225a0], eax
+        mov ecx, 1
+        cmp ebx, ecx
+        jl lk_next
+    lk_find:
+        mov eax, dword ptr [ecx*4+0x5b3708]
+        mov edx, dword ptr [eax*4+0x1008148]
+        cmp edx, dword ptr [ebp-0x14]
+        jne lk_fnext
+        mov edx, dword ptr [eax*4+0xa837a8]
+        cmp edx, dword ptr [ebp-0x18]
+        je lk_found
+    lk_fnext:
+        inc ecx
+        cmp ecx, ebx
+        jle lk_find
+        jmp lk_next
+    lk_found:
+        mov edi, dword ptr [eax*4+0xbe30b0]
+        add edi, dword ptr [ebp-0x20]
+        mov dword ptr [eax*4+0x7c2c90], edi
+        cmp ecx, 1
+        je lk_next
+    lk_up2:
+        mov edi, dword ptr [ecx*4+0x5b3708]
+        mov esi, dword ptr [edi*4+0x7c2c90]
+        mov eax, ecx
+        cdq
+        sub eax, edx
+        sar eax, 1
+        mov edx, dword ptr [eax*4+0x5b3708]
+        cmp esi, dword ptr [edx*4+0x7c2c90]
+        jge lk_next
+        mov dword ptr [eax*4+0x5b3708], edi
+        mov dword ptr [ecx*4+0x5b3708], edx
+        mov ecx, eax
+        cmp ecx, 1
+        jne lk_up2
+        jmp lk_next
+    lk_out:
+        movups xmm0, xmmword ptr [esp]
+        movups xmm1, xmmword ptr [esp+0x10]
+        mov esp, ebp
+        pop ebp
+        mov eax, dword ptr [0x590364]
+        jmp 0x0042d75d
+    """, L, end)
+    W = at(L, links)
+    w = _s2asm(f"""
+        push ecx
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        mov eax, dword ptr [esp+0x1c]
+        or eax, 0x100
+        push eax
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        call w_body
+        test eax, eax
+        jnz w_done
+        mov ecx, dword ptr [esp]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        push dword ptr [esp+0x1c]
+        call w_body
+    w_done:
+        pop ecx
+        ret 0x18
+    w_body:
+        sub esp, 0x48
+        movss xmm1, dword ptr [0x005682c4]
+        jmp 0x0042d85b
+    """, W, end)
+    N1 = at(W, w)
+    n1 = _s2asm(f"""
+        mov cl, byte ptr [ecx+ebp]
+        cmp cl, byte ptr [esp+0x68]
+        jb n1_rej
+        cmp cl, byte ptr [esp+0x6c]
+        ja n1_rej
+        test byte ptr [esp+0x69], 1
+        jz n1_acc
+        cmp cl, 2
+        jb n1_acc
+        push eax
+        sub esp, 16
+        movups xmmword ptr [esp], xmm0
+        lea eax, [esi+esi*2]
+        shl eax, 4
+        add eax, ebp
+        movss xmm0, dword ptr [eax+0x1b98a8]
+        mov eax, dword ptr [esp+0x70]
+        subss xmm0, dword ptr [eax+4]
+        comiss xmm0, dword ptr [{TEN:#x}]
+        jp n1_near
+        ja n1_far
+        comiss xmm0, dword ptr [{MTEN:#x}]
+        jb n1_far
+    n1_near:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+        pop eax
+    n1_acc:
+        jmp 0x0042d904
+    n1_far:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+        pop eax
+    n1_rej:
+        jmp 0x0042d934
+    """, N1, end)
+    N2 = at(N1, n1)
+    n2 = _s2asm(f"""
+        mov al, byte ptr [ecx+ebp]
+        cmp al, byte ptr [esp+0x68]
+        jb n2_rej
+        cmp al, byte ptr [esp+0x6c]
+        ja n2_rej
+        test byte ptr [esp+0x69], 1
+        jz n2_acc
+        cmp al, 2
+        jb n2_acc
+        add ecx, ebp
+        sub esp, 16
+        movups xmmword ptr [esp], xmm0
+        movss xmm0, dword ptr [ecx+8]
+        mov edx, dword ptr [esp+0x6c]
+        subss xmm0, dword ptr [edx+4]
+        comiss xmm0, dword ptr [{TEN:#x}]
+        jp n2_near
+        ja n2_far
+        comiss xmm0, dword ptr [{MTEN:#x}]
+        jb n2_far
+    n2_near:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+    n2_acc:
+        jmp 0x0042d9f2
+    n2_far:
+        movups xmm0, xmmword ptr [esp]
+        add esp, 16
+    n2_rej:
+        jmp 0x0042da5c
+    """, N2, end)
+    data = struct.pack("<4f", LP_YRULE_M, -LP_YRULE_M, 10.0 / 4.0, 0.5)
+    return [
+        (0x0042D4BF, bytes.fromhex("8a0f3a4c24680f82430200003a4c246c0f8739020000"), _s2jmp(0x0042D4BF, Y, 22),
+         f"A*: a touching box more than {LP_YRULE_M:g} m above / below is another level (kinds 2..4)"),
+        (0x0042D758, bytes.fromhex("a164035900"), _s2jmp(0x0042D758, L, 5),
+         "A*: also follows the box's saved links (World Editor tool 9, bridge decks over a street)"),
+        (0x0042D850, bytes.fromhex("83ec48f30f100dc4825600"), _s2jmp(0x0042D850, W, 11),
+         f"nearest box: first only boxes within {LP_YRULE_M:g} m in height, else as stock"),
+        (0x0042D8F5, bytes.fromhex("8a0c293a4c246872363a4c246c7730"), _s2jmp(0x0042D8F5, N1, 15),
+         "nearest box: its own cell's box on the same level"),
+        (0x0042D9E3, bytes.fromhex("8a04293a44246872703a44246c776a"), _s2jmp(0x0042D9E3, N2, 15),
+         "nearest box: ring candidates on the same level"),
+        (Y, bytes(len(y)), y, f"linkpath: the 10 m level test ({len(y)} bytes)"),
+        (L, bytes(len(links)), links, f"linkpath: A* along the saved links ({len(links)} bytes)"),
+        (W, bytes(len(w)), w, f"linkpath: nearest-box wrapper ({len(w)} bytes)"),
+        (N1, bytes(len(n1)), n1, f"linkpath: own-cell level test ({len(n1)} bytes)"),
+        (N2, bytes(len(n2)), n2, f"linkpath: ring level test ({len(n2)} bytes)"),
+        (D, bytes(len(data)), data, f"linkpath: +-{LP_YRULE_M:g} m, 2.5 per metre, 0.5"),
+    ]
+
+
+PATCHES["linkpath"] = linkpath_patches(LP_CAVE)
+
+# objup: a placed object keeps its ROLL (World Editor gizmo, player 2026-11-12). The StaticObjects.obj loader 0x00429470 reads
+# each block's 4th line (0x0042968e, into its line buffer [esp+0x30]) and throws it away, then builds up = (0, 1, 0) for the
+# add 0x00453d10(name, pos, look, up, -1). Now 0x004296E2 (the up stores, a jump target) goes to a cave that keeps (0, 1, 0)
+# unless that 4th line starts with "Object up direction:" and is at least 51 characters: then up = atof of the same fixed
+# columns as the position line (32-character label, X = 8 characters, 1 skipped, Y = 8, 1 skipped, Z = the rest), refused
+# (back to straight up) when its length squared is below 0.01 or above 1e6 or not a number. The add sees the same pointers,
+# registers and stack as stock. Unpatched games read the line and ignore it. The World Editor sees the patch as the byte
+# 0xE9 at 0x004296E2.
+OU_CAVE = HL_VA + 0x1F000                        # .. +0x1F200: code, then (+0x120) the label and two limits
+OU_LABEL = b"Object up direction:"
+
+
+def objup_patches(base):
+    s = base + 0x120
+    lim = s + 0x20
+    cave = _s2asm(f"""
+        xorps xmm0, xmm0
+        movss xmm1, dword ptr [0x005682c4]
+        movss dword ptr [esp+0x14], xmm0
+        movss dword ptr [esp+0x18], xmm1
+        movss dword ptr [esp+0x1c], xmm0
+        xor ecx, ecx
+    ou_cmp:
+        mov al, byte ptr [esp+ecx+0x30]
+        cmp al, byte ptr [ecx+{s:#x}]
+        jne ou_done
+        inc ecx
+        cmp ecx, {len(OU_LABEL)}
+        jb ou_cmp
+        xor ecx, ecx
+    ou_len:
+        cmp byte ptr [esp+ecx+0x30], 0
+        je ou_done
+        inc ecx
+        cmp ecx, 51
+        jb ou_len
+        mov byte ptr [esp+0x58], 0
+        mov byte ptr [esp+0x61], 0
+        lea eax, [esp+0x50]
+        push eax
+        call 0x0054b6a9
+        add esp, 4
+        fstp dword ptr [esp+0x14]
+        lea eax, [esp+0x59]
+        push eax
+        call 0x0054b6a9
+        add esp, 4
+        fstp dword ptr [esp+0x18]
+        lea eax, [esp+0x62]
+        push eax
+        call 0x0054b6a9
+        add esp, 4
+        fstp dword ptr [esp+0x1c]
+        movss xmm0, dword ptr [esp+0x14]
+        mulss xmm0, xmm0
+        movss xmm1, dword ptr [esp+0x18]
+        mulss xmm1, xmm1
+        addss xmm0, xmm1
+        movss xmm1, dword ptr [esp+0x1c]
+        mulss xmm1, xmm1
+        addss xmm0, xmm1
+        comiss xmm0, dword ptr [{lim:#x}]
+        jb ou_flat
+        comiss xmm0, dword ptr [{lim + 4:#x}]
+        jbe ou_done
+    ou_flat:
+        xorps xmm0, xmm0
+        movss xmm1, dword ptr [0x005682c4]
+        movss dword ptr [esp+0x14], xmm0
+        movss dword ptr [esp+0x18], xmm1
+        movss dword ptr [esp+0x1c], xmm0
+    ou_done:
+        xorps xmm0, xmm0
+        movss xmm1, dword ptr [0x005682c4]
+        push -1
+        lea eax, [esp+0x18]
+        push eax
+        lea ecx, [esp+0x28]
+        push ecx
+        lea edx, [esp+0x14]
+        push edx
+        lea eax, [esp+0x160]
+        push eax
+        mov ecx, 0x026b1aa0
+        jmp 0x0042971d
+    """, base, s)
+    data = OU_LABEL + bytes(0x20 - len(OU_LABEL)) + struct.pack("<2f", 0.01, 1e6)
+    return [
+        (0x004296E2, bytes.fromhex("0f57c0f30f100dc4825600"), _s2jmp(0x004296E2, base, 11),
+         "objects: the StaticObjects.obj 4th line 'Object up direction:' sets the object's up (roll)"),
+        (base, bytes(len(cave)), cave, f"objup: up-line parser ({len(cave)} bytes)"),
+        (s, bytes(len(data)), data, "objup: 'Object up direction:', limits 0.01 .. 1e6"),
+    ]
+
+
+PATCHES["objup"] = objup_patches(OU_CAVE)
+assert OU_CAVE + 0x200 <= HL_DDS and LP_CAVE + 0x700 <= OU_CAVE and TL_CAVE + 0x100 <= LP_CAVE
+# the World Editor's exe (viewerpatch.py) builds these same extras at its own cave address
+# ---- natureobj: rocks and trees that are OBJECTS are drawn (player 2026-11-19: a generated rock taken into the object
+# list by the World Editor "is turning James Bond now (Invisible). Trees too"). The game draws its generated plants
+# through the plant field (0x0263f328, batched); the static-object manager 0x026b1aa0 draws in two passes by type mask -
+# 0x00421746 push 0x180 (bridges, buildings), 0x004217c8 push 0x600 (decor, lamp posts) - so a STONE (0x20) or TREE
+# (0x40) object is never offered, and its draw branch (0x00410bd0 case 0) also skips it while its alpha +0x86c is 0,
+# which only the plant field ever sets. Fix: the late pass takes 0x660, and the manager's draw loop (0x00453ebb
+# `push 0; call 0x00452570`) gives a stone / tree object alpha 1 before drawing it. Generated plants never pass there.
+NO_CAVE = HL_VA + 0x1D600                        # .. +0x1D640 (free: between the bird-view arrow's BA_T and HK_CAVE)
+NO_MASK_SITE = 0x004217C8
+NO_DRAW_SITE = 0x00453EBB
+
+
+def natureobj_patches(base):
+    cave = _s2asm(f"""
+        test dword ptr [ecx+0x9d0], 0x60
+        jz no_draw
+        mov dword ptr [ecx+0x86c], 0x3f800000
+    no_draw:
+        push 0
+        call 0x00452570
+        jmp 0x00453ec2
+    """, base, base + 0x40)
+    return [
+        (NO_MASK_SITE, bytes.fromhex("6800060000"), bytes.fromhex("6860060000"),
+         "rocks + trees as objects: the late static-object pass also takes STONE / TREE objects (mask 0x600 -> 0x660)"),
+        (NO_DRAW_SITE, bytes.fromhex("6a00e8aee6ffff"), _s2jmp(NO_DRAW_SITE, base, 7),
+         "rocks + trees as objects: the manager's draw loop gives them alpha 1"),
+        (base, bytes(len(cave)), cave, f"rocks + trees as objects cave ({len(cave)} bytes)"),
+    ]
+
+
+PATCHES["natureobj"] = natureobj_patches(NO_CAVE)
+
+# ---- plantseed: generated rocks and trees keep their look (player 2026-11-20, modal "Rocks and trees"; their report: "rocks
+# is normal, but changing colors" when the World Editor takes a rock). The planting 0x0042e930(kind) seeds rand once per part
+# (srand(part * 123) at 0x0042e99e) and walks the part's 30 x 30 place-map cells; every tree (kind 1) and rock (kind 2) is
+# made by one call, CreateFieldObject 0x00450880 at 0x0042ed4c, whose model pick (the model is the texture: the colour) and
+# tilt draw rand(). So one rock or tree taken away or added gives every LATER one of that part other numbers: other models,
+# colours, tilts - live in the editor (the part replants) and again at every load. Here that call first seeds rand from the
+# cell's own place-map index (the very number the loop just read: ((zz * 600 + xx) * 30 + row * 600 + column), mixed: the
+# C runtime's LCG moves its first number only ~3.3 per seed step, so on the player's map same-row trees 2 cells apart would
+# share a model 47 % of the time and 4 apart never - a stripe pattern; mixed both are ~33 %, plantseedcheck.py F): a
+# tree's or rock's look depends on its own cell only. Grass (kind 0: its own call, own srand, own CreateFieldObject site 0x0042ecf2) is
+# not touched. One time: every generated rock and tree gets a new random look (same places). Tree crowns still shuffle
+# (0x0044da20 shuffles a leaf list shared by every tree of a model).
+PS_CAVE = HL_VA + 0x1D680                        # .. +0x1D700 (free gap after natureobj's cave, before HK_CAVE)
+PS_SITE = 0x0042ED4C                             # mov ecx, 0x0263f328; call 0x00450880 (10 bytes, both kinds)
+PS_MIX = (0x9E3779B1, 0x85EBCA6B)
+
+
+def plantseed_seed(cell):
+    """the seed the cave gives a cell (plantseedcheck.py checks the cave against this)"""
+    x = (cell * PS_MIX[0]) & 0xFFFFFFFF
+    x ^= x >> 15
+    x = (x * PS_MIX[1]) & 0xFFFFFFFF
+    x ^= x >> 13
+    return x
+
+
+def plantseed_patches(base):
+    m0 = PS_MIX[0] - (1 << 32) if PS_MIX[0] >= 1 << 31 else PS_MIX[0]
+    m1 = PS_MIX[1] - (1 << 32) if PS_MIX[1] >= 1 << 31 else PS_MIX[1]
+    cave = _s2asm(f"""
+        pushad
+        mov eax, dword ptr [edi+4]
+        imul eax, eax, 600
+        add eax, dword ptr [edi]
+        imul eax, esi
+        add eax, dword ptr [esp+0x44]
+        add eax, ebp
+        imul eax, eax, {m0}
+        mov ecx, eax
+        shr ecx, 15
+        xor eax, ecx
+        imul eax, eax, {m1}
+        mov ecx, eax
+        shr ecx, 13
+        xor eax, ecx
+        push eax
+        call 0x0054ab91
+        add esp, 4
+        popad
+        mov ecx, 0x0263f328
+        call 0x00450880
+        jmp 0x0042ed56
+    """, base, base + 0x80)
+    return [
+        (PS_SITE, bytes.fromhex("b928f36302e82a1b0200"), _s2jmp(PS_SITE, base, 10),
+         "plantseed: a generated tree / rock seeds rand from its own cell before it is made"),
+        (base, bytes(len(cave)), cave, f"plantseed cave ({len(cave)} bytes)"),
+    ]
+
+
+PATCHES["plantseed"] = plantseed_patches(PS_CAVE)
+assert NO_CAVE + 0x40 <= PS_CAVE and PS_CAVE + 0x80 <= ES3_EVERY and ES3_DATA + 0x20 <= HL_VA + 0x1D800   # HK_CAVE
+
+RELOCATABLE = {"tallland": tallland_patches, "linkpath": linkpath_patches, "objup": objup_patches,
+               "natureobj": natureobj_patches, "plantseed": plantseed_patches}
+
+# ---- surfaces: painted ground has its own grip (World Editor tool 5, player 2026-11-06). The game has no materials; its only
+# "off road" is the distance from the nearest red line (0x0042c890 -> car +0x81c0 -> friction x (1 + k) / 2 at 0x00439b7c..).
+# Hook 0x00439b9f (`movss [eax+0xe4],xmm0`, wheel friction, eax = btWheelInfo, 8 bytes, once per wheel per frame): x the grip of
+# the cell under the tyre's contact point (+0x10 x, +0x18 z). The first call reads crsurface.dat beside game.exe with the game's
+# own CRT: "CRSF", version, 16 f32 grips, 600 x 600 u8 surface numbers. No file, or a wrong size = stock friction everywhere.
+# The file comes from the panel's Apply world edits, so changing it needs no new game.exe.
+SF_CAVE = HL_VA + 0x1CE00                        # .. +0x1CF40
+SF_TABLE = HL_VA + 0x1CF40                       # 16 floats
+SF_K = HL_VA + 0x1CF80                           # 1200, 0.25
+SF_GRID = SF_K + 8                               # dword: the grid once loaded
+SF_TRIED = SF_K + 12
+SF_TMP = SF_K + 16
+SF_NAME = SF_K + 20                              # "crsurface.dat"
+SF_MODE = SF_K + 36                              # "rb"
+SF_BYTES = 8 + 16 * 4 + 360000
+
+
+def _surfaces():
+    cave = _s2asm(f"""
+        cmp dword ptr [{SF_GRID:#x}], 0
+        jne sf_have
+        cmp dword ptr [{SF_TRIED:#x}], 0
+        jne sf_out
+        mov dword ptr [{SF_TRIED:#x}], 1
+        movss dword ptr [{SF_TMP:#x}], xmm0
+        pushad
+        push {SF_MODE:#x}
+        push {SF_NAME:#x}
+        call 0x0054bc7c
+        add esp, 8
+        test eax, eax
+        je sf_done
+        mov esi, eax
+        push {SF_BYTES:#x}
+        call 0x0054a90c
+        add esp, 4
+        mov edi, eax
+        push esi
+        push {SF_BYTES:#x}
+        push 1
+        push edi
+        call 0x0054c164
+        add esp, 16
+        mov ebx, eax
+        push esi
+        call 0x0054bb3c
+        add esp, 4
+        cmp ebx, {SF_BYTES:#x}
+        jne sf_done
+        cmp dword ptr [edi], 0x46535243
+        jne sf_done
+        lea esi, [edi+8]
+        mov eax, edi
+        mov edi, {SF_TABLE:#x}
+        mov ecx, 16
+    sf_copy:
+        mov edx, dword ptr [esi]
+        mov dword ptr [edi], edx
+        add esi, 4
+        add edi, 4
+        dec ecx
+        jnz sf_copy
+        add eax, 72
+        mov dword ptr [{SF_GRID:#x}], eax
+    sf_done:
+        popad
+        movss xmm0, dword ptr [{SF_TMP:#x}]
+        cmp dword ptr [{SF_GRID:#x}], 0
+        je sf_out
+    sf_have:
+        movss xmm1, dword ptr [eax+0x10]
+        addss xmm1, dword ptr [{SF_K:#x}]
+        mulss xmm1, dword ptr [{SF_K + 4:#x}]
+        cvttss2si ecx, xmm1
+        movss xmm1, dword ptr [{SF_K:#x}]
+        subss xmm1, dword ptr [eax+0x18]
+        mulss xmm1, dword ptr [{SF_K + 4:#x}]
+        cvttss2si edx, xmm1
+        cmp ecx, 600
+        jae sf_out
+        cmp edx, 600
+        jae sf_out
+        imul edx, edx, 600
+        add edx, ecx
+        add edx, dword ptr [{SF_GRID:#x}]
+        movzx edx, byte ptr [edx]
+        and edx, 15
+        mulss xmm0, dword ptr [edx*4+{SF_TABLE:#x}]
+    sf_out:
+        movss dword ptr [eax+0xe4], xmm0
+        jmp 0x00439ba7
+    """, SF_CAVE, SF_TABLE)
+    data = struct.pack("<16f", *[1.0] * 16) + struct.pack("<2f", 1200.0, 0.25) + bytes(12) + b"crsurface.dat\0\0\0" + b"rb\0\0"
+    return [
+        (0x00439B9F, bytes.fromhex("f30f1180e4000000"), _s2jmp(0x00439B9F, SF_CAVE, 8),
+         "surfaces: each wheel's friction x the grip of the painted surface under it"),
+        (SF_CAVE, bytes(len(cave)), cave, f"surfaces cave ({len(cave)} bytes), reads crsurface.dat once"),
+        (SF_TABLE, bytes(len(data)), data, "surfaces: 16 grips (1 = stock until the file is read), constants, file name"),
+    ]
+
+
+PATCHES["surfaces"] = _surfaces()
+
+# ---- birdcam: a bird's-eye view on the C key (player 2026-11-06: "if we press C cycling to mode 4, it triggers that
+# camera ... I sometimes drive with that camera for no reason"; "if we are on that camera ... the camera can't be
+# switched. We need to Reset the car"). C order 1 -> 2 -> 3 -> bird -> 1.
+# v2 (player 2026-11-12: "it spins around like the shipped game, and the HUD is hidden ... make it so it shows correct
+# way so I can drive nicely"; "the birds view has the full HUD"; modal: driving view 15 m up, 47 deg, height + tilt
+# sliders). The v1 view was the cutscene orbit, mode 4 of [cam+0x9ed0]; every HUD part tests views 1..3 (0x0045ea90,
+# 0x0045f432, 0x0045f553, 0x0046481e, 0x00467ee1, 0x004433c5), so mode 4 hid it. v2 STAYS IN VIEW 3 with BC_ON set:
+#   0x004018c0 (the chase camera: ecx = camera, args eye / aim / up, offsets from the car's point car[+0x1e84]) records
+#   its camera at the entry (BC_ENTRY) and, at its exit 0x00401b3c (BC_EXIT), while the camera is in view 3 with BC_ON,
+#   replaces eye and aim: eye = -forward x BACK + world up x HIGH, aim = forward x LEAD (forward = the car's
+#   car[+0x20] / [+0x28] made level and unit). No spin, nose = screen up, no speed stretch; the game's up vector stays.
+# C in view 3 sets BC_ON (still view 3); C in the bird view clears it and goes on as stock (3 -> 0 -> 1); C in any
+# other view clears it, so the plain view 3 is never skipped. Debug out (fly camera, view 0) keeps the stock order.
+# The game's own under-water view is still the stock orbit, stamped (BC_STAMP = its start time [cam+0x9fe4], which every
+# 0x00401710 call rewrites) so C can leave it but never a cutscene (0x00423531 also follows + 0.5 rad/s).
+BC_CAVE = HL_VA + 0x1C900                        # .. +0x1C980 the C key
+BC_ENTRY = HL_VA + 0x1C980                       # .. +0x1C9A0 the chase camera's entry: which camera
+BC_WATER = HL_VA + 0x1C9A0                       # .. +0x1C9E0 the stock water call, stamped
+BC_STAMP = HL_VA + 0x1C9E0                       # dword: [cam+0x9fe4] of the newest water view (data base, +0x20)
+BC_ON = BC_STAMP + 4                             # dword: 1 = the bird view is on (in view 3)
+BC_CAM = BC_STAMP + 8                            # dword: the camera of the chase-camera call running now
+BC_BACK = BC_STAMP + 0xC                         # float: -(metres behind the car)
+BC_HIGH = BC_STAMP + 0x10                        # float: metres above the car's point
+BC_LEAD = BC_STAMP + 0x14                        # float: the aim, metres ahead of the car
+BC_EPS = BC_STAMP + 0x18                         # float: forward's level length squared below this = the game's view
+BC_EXIT = HL_VA + 0x1CA00                        # .. +0x1CB00 the chase camera's exit (MI_CAVE follows)
+BA_CAVE = HL_VA + 0x1D200                        # .. +0x1D400 the race arrow in the bird view (free gap after camfix)
+BA_T = HL_VA + 0x1D400                           # vec3: the arrow's new aim point
+BIRD_H_RANGE, BIRD_H_DEFAULT = (5.0, 50.0), 15.0          # metres above the car
+BIRD_TILT_RANGE, BIRD_TILT_DEFAULT = (20.0, 85.0), 47.0   # degrees down to the aim point
+BIRD_BACK_SHARE = 8.0 / 14.0                     # the eye's share of the level eye-to-aim distance (8 m back, 6 ahead)
+BIRD_H, BIRD_TILT = BIRD_H_DEFAULT, BIRD_TILT_DEFAULT
+
+
+def bird_geometry(h=None, tilt=None):
+    """(back, high, lead) metres for a height and a tilt: the car keeps its place on screen at any setting"""
+    h = BIRD_H if h is None else h
+    tilt = BIRD_TILT if tilt is None else tilt
+    level = h / math.tan(math.radians(tilt))
+    return level * BIRD_BACK_SHARE, h, level * (1.0 - BIRD_BACK_SHARE)
+
+
+def _birdcam():
+    cave = _s2asm(f"""
+        mov eax, dword ptr [esi+0x9ed0]
+        cmp eax, 4
+        je four
+        ja skip
+        cmp eax, 3
+        jne clear
+        cmp dword ptr [0x012d0c90], 0
+        jne clear
+        cmp dword ptr [0x012d0c88], 0
+        je clear
+        cmp dword ptr [{BC_ON:#x}], 0
+        jne clear
+        mov dword ptr [{BC_ON:#x}], 1
+        jmp done
+    clear:
+        mov dword ptr [{BC_ON:#x}], 0
+        jmp stock
+    four:
+        mov eax, dword ptr [{BC_STAMP:#x}]
+        test eax, eax
+        jz skip
+        cmp eax, dword ptr [esi+0x9fe4]
+        jne skip
+        mov eax, dword ptr [0x012d0c88]
+        test eax, eax
+        jz skip
+        push eax
+        push 1
+        mov ecx, esi
+        call 0x00402530
+    done:
+        mov dword ptr [0x012d0c6c], ebx
+    skip:
+        jmp 0x00402efe
+    stock:
+        jmp 0x00402ef1
+    """, BC_CAVE, BC_ENTRY)
+    entry = _s2asm(f"""
+        mov dword ptr [{BC_CAM:#x}], ecx
+        mov eax, dword ptr [ecx+0x9ef0]
+        jmp 0x004018c6
+    """, BC_ENTRY, BC_WATER)
+    water = _s2asm(f"""
+        pop eax
+        call 0x00401710
+        mov ecx, dword ptr [0x02610010]
+        mov eax, dword ptr [ecx+0x9fe4]
+        mov dword ptr [{BC_STAMP:#x}], eax
+        jmp 0x00439a27
+    """, BC_WATER, BC_STAMP)
+    exit_ = _s2asm(f"""
+        add esp, 0x1c
+        mov edx, {BC_STAMP:#x}
+        mov ecx, dword ptr [edx+8]
+        test ecx, ecx
+        jz out
+        cmp dword ptr [ecx+0x9ed0], 3
+        jne out
+        cmp dword ptr [edx+4], 0
+        je out
+        mov eax, dword ptr [ecx+0x9ef0]
+        test eax, eax
+        jz out
+        movss xmm0, dword ptr [eax+0x20]
+        movss xmm1, dword ptr [eax+0x28]
+        movaps xmm2, xmm0
+        mulss xmm2, xmm0
+        movaps xmm3, xmm1
+        mulss xmm3, xmm1
+        addss xmm2, xmm3
+        comiss xmm2, dword ptr [edx+0x18]
+        jb out
+        sqrtss xmm2, xmm2
+        divss xmm0, xmm2
+        divss xmm1, xmm2
+        movss xmm4, dword ptr [edx+0xc]
+        movss xmm5, dword ptr [edx+0x14]
+        mov ecx, dword ptr [esp+4]
+        movaps xmm2, xmm0
+        mulss xmm2, xmm4
+        movss dword ptr [ecx], xmm2
+        mov eax, dword ptr [edx+0x10]
+        mov dword ptr [ecx+4], eax
+        movaps xmm2, xmm1
+        mulss xmm2, xmm4
+        movss dword ptr [ecx+8], xmm2
+        mov ecx, dword ptr [esp+8]
+        mulss xmm0, xmm5
+        movss dword ptr [ecx], xmm0
+        mov dword ptr [ecx+4], 0
+        mulss xmm1, xmm5
+        movss dword ptr [ecx+8], xmm1
+    out:
+        ret 0xc
+    """, BC_EXIT, BC_EXIT + 0x100)
+    arrow = _s2asm(f"""
+        mov eax, dword ptr [0x02610010]
+        test eax, eax
+        jz stock
+        cmp dword ptr [eax+0x9ed0], 3
+        jne stock
+        cmp dword ptr [{BC_ON:#x}], 0
+        je stock
+        push esi
+        push edi
+        lea edi, [eax+0xd4]
+        mov esi, dword ptr [esp+0xc]
+        movss xmm0, dword ptr [esi]
+        subss xmm0, dword ptr [edx]
+        movss xmm1, dword ptr [esi+4]
+        subss xmm1, dword ptr [edx+4]
+        addss xmm1, dword ptr [{BC_HIGH:#x}]
+        movss xmm2, dword ptr [esi+8]
+        subss xmm2, dword ptr [edx+8]
+        movss xmm3, dword ptr [edi]
+        mulss xmm3, xmm0
+        movss xmm4, dword ptr [edi+4]
+        mulss xmm4, xmm1
+        addss xmm3, xmm4
+        movss xmm4, dword ptr [edi+8]
+        mulss xmm4, xmm2
+        addss xmm3, xmm4
+        movss xmm5, dword ptr [edi+0x20]
+        movss xmm6, dword ptr [edi+0x28]
+        movaps xmm4, xmm5
+        mulss xmm4, xmm5
+        movaps xmm7, xmm6
+        mulss xmm7, xmm6
+        addss xmm4, xmm7
+        comiss xmm4, dword ptr [{BC_EPS:#x}]
+        jb back
+        sqrtss xmm4, xmm4
+        mulss xmm5, xmm0
+        mulss xmm6, xmm2
+        addss xmm5, xmm6
+        divss xmm5, xmm4
+        mov esi, {BA_T:#x}
+        movss xmm0, dword ptr [edi]
+        mulss xmm0, xmm3
+        movss xmm2, dword ptr [edi+0x10]
+        mulss xmm2, xmm1
+        addss xmm0, xmm2
+        movss xmm2, dword ptr [edi+0x20]
+        mulss xmm2, xmm5
+        addss xmm0, xmm2
+        addss xmm0, dword ptr [edx]
+        movss dword ptr [esi], xmm0
+        movss xmm0, dword ptr [edi+4]
+        mulss xmm0, xmm3
+        movss xmm2, dword ptr [edi+0x14]
+        mulss xmm2, xmm1
+        addss xmm0, xmm2
+        movss xmm2, dword ptr [edi+0x24]
+        mulss xmm2, xmm5
+        addss xmm0, xmm2
+        addss xmm0, dword ptr [edx+4]
+        movss dword ptr [esi+4], xmm0
+        movss xmm0, dword ptr [edi+8]
+        mulss xmm0, xmm3
+        movss xmm2, dword ptr [edi+0x18]
+        mulss xmm2, xmm1
+        addss xmm0, xmm2
+        movss xmm2, dword ptr [edi+0x28]
+        mulss xmm2, xmm5
+        addss xmm0, xmm2
+        addss xmm0, dword ptr [edx+8]
+        movss dword ptr [esi+8], xmm0
+        lea eax, [edi+0x10]
+        pop edi
+        pop esi
+        push eax
+        push {BA_T:#x}
+        call 0x00454df0
+        ret 8
+    back:
+        pop edi
+        pop esi
+    stock:
+        jmp 0x00454df0
+    """, BA_CAVE, BA_T)
+    back, high, lead = bird_geometry()
+    data = struct.pack("<IIIffff", 0, 0, 0, -back, high, lead, 0.01)
+    return [
+        (0x00402EE8, bytes.fromhex("83bed09e000003770d"), _s2jmp(0x00402EE8, BC_CAVE, 9),
+         "C key: 1 -> 2 -> 3 -> bird's-eye -> 1"),
+        (BC_CAVE, bytes(len(cave)), cave, f"bird's-eye C-key cave ({len(cave)} bytes)"),
+        (0x004018C0, bytes.fromhex("8b81f09e0000"), _s2jmp(0x004018C0, BC_ENTRY, 6),
+         "chase camera entry: remember which camera"),
+        (BC_ENTRY, bytes(len(entry)), entry, f"bird's-eye entry cave ({len(entry)} bytes)"),
+        (0x00401B3C, bytes.fromhex("83c41cc20c00"), _s2jmp(0x00401B3C, BC_EXIT, 6),
+         "chase camera exit: the bird's-eye eye and aim"),
+        (BC_EXIT, bytes(len(exit_)), exit_, f"bird's-eye exit cave ({len(exit_)} bytes)"),
+        (0x00439A22, bytes.fromhex("e8e97cfcff"), b"\xe8" + struct.pack("<i", BC_WATER - 0x00439A27),
+         "the car-under-water view is stamped, so C can leave it"),
+        (BC_WATER, bytes(len(water)), water, f"bird's-eye water stamp ({len(water)} bytes)"),
+        (0x0045ED3C, b"\xe8" + struct.pack("<i", 0x00454DF0 - 0x0045ED41),
+         b"\xe8" + struct.pack("<i", BA_CAVE - 0x0045ED41), "race arrow: aimed through the bird's-eye arrow cave"),
+        (BA_CAVE, bytes(len(arrow)), arrow, f"bird's-eye race arrow cave ({len(arrow)} bytes)"),
+        (BA_T, bytes(12), bytes(12), "bird's-eye race arrow: its aim point"),
+        (BC_STAMP, bytes(len(data)), data,
+         f"bird's-eye data: {back:.2f} m back, {high:.1f} m up, aim {lead:.2f} m ahead ({BIRD_TILT:g} deg)"),
+    ]
+
+
+def set_birdcam(height=None, tilt=None):
+    """(Re)build PATCHES['birdcam'] with the bird's-eye height (m) and tilt (degrees down)"""
+    global BIRD_H, BIRD_TILT
+    height = BIRD_H if height is None else float(height)
+    tilt = BIRD_TILT if tilt is None else float(tilt)
+    for what, v, (lo, hi) in (("bird's-eye height", height, BIRD_H_RANGE), ("bird's-eye tilt", tilt, BIRD_TILT_RANGE)):
+        if not lo <= v <= hi:
+            raise ValueError(f"{what} {v:g} is outside {lo:g}..{hi:g}")
+    BIRD_H, BIRD_TILT = height, tilt
+    PATCHES["birdcam"] = _birdcam()
+
+
+# ---- overlay + hudkey (player 2026-11-13: "make the G button to hide the top left stats"; "a hotkey to hide the hud in
+# gameplay is good QoL tho for screenshots"; modal "G cycles 3 steps": everything -> stats hidden -> clean picture).
+# overlay: its gate 0x0040264a `cmp [Debug out], 0; ... je skip` compares OV_SHOW instead (1 at start), so the overlay
+#   draws without Debug out's side effects (Esc quits, no camera terrain check) - like the old 6-byte NOP - and OV_ON = 1
+#   tells hudkey the overlay is there.
+# hudkey: the window procedure's key switch sends 'G' to 0x0045693d, the wireframe toggle that only runs with Debug out
+#   (je 0x004567df otherwise). A jmp to HK_CAVE: Debug out on -> the stock wireframe path; else, not in the menu's text
+#   field ([0x012d0c84] == 1 while a name is typed, esi = 1 there) and not a key auto-repeat (lparam bit 30 =
+#   [esp+0x24] in the switch: wndproc args + sub 8 + 3 pushes): HK_STEP 0 -> 1 -> 2 -> 0 (0 -> 2 without the overlay);
+#   OV_SHOW = step 0, HK_HIDE = step 2. edi = 0 there (0x0045675e).
+#   HK_HIDE skips the driving HUD 0x0046b330's parts (speedometer + gear + shift bar via hudfix's door, minimap,
+#   messages, offers...: the block 0x0046b3ba..0x0046b3f9 that a menu skips too) and the race arrow 0x0045ea60 at its
+#   entry (Panini draws it from its own pass, not from 0x0046b333). The pause menu (0x0046a7e0) always draws.
+HK_CAVE = HL_VA + 0x1D800                        # .. +0x1D880 the G key (free gap after the bird-view arrow's BA_T)
+HK_ARROW = HL_VA + 0x1D880                       # .. +0x1D8A0 the race arrow's entry
+HK_GATE = HL_VA + 0x1D8A0                        # .. +0x1D8E0 the HUD parts' gate
+OV_SHOW = HL_VA + 0x1D8E0                        # dword: 1 = the overlay draws (overlay sets 1, G changes it)
+OV_ON = HL_VA + 0x1D8E4                          # dword: 1 = the overlay extra is in (written by overlay)
+HK_STEP = HL_VA + 0x1D8E8                        # dword: 0 everything, 1 no stats, 2 clean picture
+HK_HIDE = HL_VA + 0x1D8EC                        # dword: 1 = no driving HUD, no race arrow
+
+
+def _overlay():
+    return [
+        (0x0040264a, bytes.fromhex("833d900c2d0100"), b"\x83\x3d" + struct.pack("<I", OV_SHOW) + b"\x00",
+         "developer overlay: draws while OV_SHOW is 1 (no Debug-out side effects; hudkey's G hides it)"),
+        (OV_SHOW, bytes(8), struct.pack("<II", 1, 1), "developer overlay: shown at start; the overlay is in"),
+    ]
+
+
+def _hudkey():
+    key = _s2asm(f"""
+        cmp dword ptr [0x012d0c90], edi
+        jne 0x00456949
+        cmp dword ptr [0x012d0c84], esi
+        je 0x004567df
+        test dword ptr [esp+0x24], 0x40000000
+        jnz 0x004567df
+        mov eax, dword ptr [{HK_STEP:#x}]
+        inc eax
+        cmp eax, 1
+        jne two
+        cmp dword ptr [{OV_ON:#x}], edi
+        jne store
+        inc eax
+    two:
+        cmp eax, 2
+        jbe store
+        xor eax, eax
+    store:
+        mov dword ptr [{HK_STEP:#x}], eax
+        xor edx, edx
+        test eax, eax
+        sete dl
+        mov dword ptr [{OV_SHOW:#x}], edx
+        xor edx, edx
+        cmp eax, 2
+        sete dl
+        mov dword ptr [{HK_HIDE:#x}], edx
+        jmp 0x004567df
+    """, HK_CAVE, HK_ARROW)
+    arrow = _s2asm(f"""
+        cmp dword ptr [{HK_HIDE:#x}], 0
+        je draw
+        ret
+    draw:
+        mov edx, dword ptr [0x012d0c88]
+        jmp 0x0045ea66
+    """, HK_ARROW, HK_GATE)
+    gate = _s2asm(f"""
+        cmp dword ptr [{HK_HIDE:#x}], 0
+        jne 0x0046b3f9
+        cmp dword ptr [esi+0xd8d8], 0
+        jne 0x0046b3f9
+        jmp 0x0046b3ba
+    """, HK_GATE, OV_SHOW)
+    return [
+        (0x0045693d, bytes.fromhex("393d900c2d01"), _s2jmp(0x0045693d, HK_CAVE, 6),
+         "HUD key: G = everything -> no stats -> clean picture (Debug out keeps the stock wireframe key)"),
+        (0x0045ea60, bytes.fromhex("8b15880c2d01"), _s2jmp(0x0045ea60, HK_ARROW, 6),
+         "HUD key: the race arrow hides with the HUD"),
+        (0x0046b3b1, bytes.fromhex("83bed8d80000007" "53f"), _s2jmp(0x0046b3b1, HK_GATE, 9),
+         "HUD key: the driving HUD's parts hide (the pause menu still draws)"),
+        (HK_CAVE, bytes(len(key)), key, "HUD key: the G key cave"),
+        (HK_ARROW, bytes(len(arrow)), arrow, "HUD key: the race arrow's gate"),
+        (HK_GATE, bytes(len(gate)), gate, "HUD key: the HUD parts' gate"),
+    ]
+
+
+PATCHES["overlay"] = _overlay()
+PATCHES["hudkey"] = _hudkey()
+
+
+# ---- rechud: the debug recorder's ON-SCREEN line (player's modal 2026-11-26: "Last event line", "Top-left, under
+# stats"). The developer overlay 0x00402630 (thiscall, edi = the HUD from 0x00402653 on) ends at 0x00402e5d
+# `mov ecx, [esp+0x13c]` (its security cookie): every path joins there, drawn or skipped. A jmp to RH_CAVE: the overlay
+# drew (OV_SHOW 1 - G hides it - and the stock 2nd gate [0x012d0c98] 0) and crdrive.dll has cr_overlay ->
+# cr_overlay(edi) (cdecl): crdrive recorder::glue::overlay draws the recorder's last event with the overlay's own font
+# 0x00470260 (scale 0.525, yellow) one line under its 17 / 20 lines; then the original instruction, back to
+# 0x00402e64. eax / ecx / edx are free there (the epilogue reloads ecx), the x87 stack is empty (each overlay line pops
+# its st0). +132 = 1 tells crdrive the line is wanted; it shows only while the recorder records.
+RH_CAVE = WG_CAVE + 0x40                         # +0x1D540 .. +0x1D580 (free and zero up to NO_CAVE +0x1D600)
+_rh = _s2asm(f"""
+        cmp dword ptr [{OV_SHOW:#x}], 1
+        jne done
+        cmp dword ptr [0x012d0c98], 0
+        jne done
+        cmp dword ptr [{DT_LOADED:#x}], 1
+        jne done
+        mov eax, dword ptr [{DT_F['cr_overlay']:#x}]
+        test eax, eax
+        jz done
+        push edi
+        call eax
+        add esp, 4
+    done:
+        mov ecx, dword ptr [esp+0x13c]
+        jmp 0x00402e64
+""", RH_CAVE, RH_CAVE + 0x40)
+assert RH_CAVE == HL_VA + 0x1D540 and RH_CAVE + 0x40 <= NO_CAVE
+PATCHES["rechud"] = [
+    (REC_HUD, struct.pack("<I", 0), struct.pack("<I", 1),
+     "debug recorder: the last event on screen, under the top-left stats (crdrive reads settings +132)"),
+    (0x00402E5D, bytes.fromhex("8b8c243c010000"), _s2jmp(0x00402E5D, RH_CAVE, 7),
+     "debug recorder on-screen line: the developer overlay's end calls cr_overlay while the overlay shows"),
+    (RH_CAVE, bytes(len(_rh)), _rh, f"recorder on-screen line cave ({len(_rh)} bytes)"),
+]
+
+
+# ---- trafspread: new traffic anywhere from SP_MIN to the spawn distance, spread evenly (player 2026-11-13 modal:
+# "Anywhere 60-280 m, even"; despawn / render 300 kept so the racers' mess stays for the next lap). The spawner
+# 0x00442c90 reads the ring distance once per attempt (0x00442e84 `movss xmm1,[0x569a58]`, then [esp+0xc] -> the
+# route builder: the car lands ~that far from the camera's road cell). Instead each attempt draws its own distance
+# D = sqrt(SP_MIN^2 + u (S^2 - SP_MIN^2)), u uniform in [0, 1) from a private xorshift32 (the game's rand() stream -
+# race generation - is untouched): as many cars per square metre near you as far out. eax / ecx / edx (the anchor,
+# stored at 0x00442ebe..) and xmm0 (0, stored at 0x00442e8c..) are kept; police keep their own ring (0x00569a54).
+SP_MIN = 60.0
+SP_CAVE = HL_VA + 0x1DB00                        # .. +0x1DB60
+SP_DATA = HL_VA + 0x1DB60                        # rng state, SP_MIN^2, S^2 - SP_MIN^2, 2^-24
+
+
+def _trafspread():
+    lo = min(SP_MIN, TRAFFIC_SPAWN)
+    cave = _s2asm(f"""
+        push eax
+        push edx
+        mov eax, dword ptr [{SP_DATA:#x}]
+        mov edx, eax
+        shl edx, 13
+        xor eax, edx
+        mov edx, eax
+        shr edx, 17
+        xor eax, edx
+        mov edx, eax
+        shl edx, 5
+        xor eax, edx
+        mov dword ptr [{SP_DATA:#x}], eax
+        shr eax, 8
+        cvtsi2ss xmm1, eax
+        mulss xmm1, dword ptr [{SP_DATA + 12:#x}]
+        mulss xmm1, dword ptr [{SP_DATA + 8:#x}]
+        addss xmm1, dword ptr [{SP_DATA + 4:#x}]
+        sqrtss xmm1, xmm1
+        pop edx
+        pop eax
+        jmp 0x00442e8c
+    """, SP_CAVE, SP_DATA)
+    data = struct.pack("<Ifff", 0x2545F491, lo * lo, TRAFFIC_SPAWN ** 2 - lo * lo, 2.0 ** -24)
+    return [
+        (0x00442E84, bytes.fromhex("f30f100d589a5600"), _s2jmp(0x00442E84, SP_CAVE, 8),
+         f"traffic spawn: anywhere {lo:g}..{TRAFFIC_SPAWN:g} m, as many per square metre near as far"),
+        (SP_CAVE, bytes(len(cave)), cave, f"traffic spread cave ({len(cave)} bytes)"),
+        (SP_DATA, bytes(len(data)), data, "traffic spread: rng, min^2, range^2, 2^-24"),
+    ]
+
+
+PATCHES["trafspread"] = _trafspread()
+
+
+# ---- carlimit: more than 64 cars (player 2026-11-13: "Anywhere 60-280 m, even + raise the 60-car limit"; "go, slowly
+# and surely"). Audit: investigations\2026-11-13-carlimit\AUDIT.txt. The traffic manager 0x02649368 (one static object,
+# every caller proven) keeps every car (slot 0 = yours, traffic, police, racers) in 64 pointers at +0x28; the count
+# +0x128 and target +0x12c stay where they are. The list moves to CL_LIST (.crhl zero tail, CL_N pointers):
+#  - 37 list instructions in 24 manager methods (audit3: 32 methods, every one traced completely; the first audit
+#    missed 0x00442005 / 0x0044206e, the found car of the two 'a car near this point?' methods): each site -> a cave with the same instructions, the list operand
+#    [this + 0x28 / 0x2c (+ i*4)] -> [this + CL_LIST - manager (+4)]; generated from the stock exe by gen_sites2.py.
+#    FIXED 2026-11-13 after the player's crash at world load (0x00442b9d): the first table (gen_sites.py) missed most
+#    branch targets (capstone without skipdata stops at the first data byte) and 19 sites' 5 moved bytes held a LOOP
+#    HEAD - the back-edge jumped into the middle of our jmp. Now a site on a loop head moves the instructions BEFORE
+#    it instead (the loop's set-up: jbe / push / mov, ending exactly at the loop head); midjump_scan.py: none left
+#  - the cap 0x004400f4 `cmp [esi+0x128], 0x40; jb` -> CL_N; the constructor's memset 0x0043ff39 -> CL_N x 4
+#  - absolute: 0x004671cc (after a load: list[0] = your car), 0x00469750 / 0x00469798 (the minimap's car icons)
+#  - racerfree's jump 0x00442de2 is re-aimed (same 12 bytes, applied after racerfree: ORDER_LAST) at CL_RF = its
+#    count + clamp on the new list / CL_N; with morepolice, `clpolice` does the same for 0x00442e3c
+CL_SITES = [
+    (0x0043ff3e, "8d46286a00", 0x0043ff43, ['lea eax, [esi + {D}]', 'push 0']),
+    (0x00440144, "89448e288b8628010000", 0x0044014e, ['mov dword ptr [esi + ecx*4 + {D}], eax', 'mov eax, dword ptr [esi + 0x128]']),
+    (0x0044014e, "8b4c862852", 0x00440153, ['mov ecx, dword ptr [esi + eax*4 + {D}]', 'push edx']),
+    (0x00440166, "8b448e2841", 0x0044016b, ['mov eax, dword ptr [esi + ecx*4 + {D}]', 'inc ecx']),
+    (0x0044019f, "8b5c24108d4628", 0x004401a6, ['mov ebx, dword ptr [esp + 0x10]', 'lea eax, [esi + {D}]']),
+    (0x004401cf, "8b44be288d5cbe28", 0x004401d7, ['mov eax, dword ptr [esi + edi*4 + {D}]', 'lea ebx, [esi + edi*4 + {D}]']),
+    (0x0044024a, "89548128ff8128010000", 0x00440254, ['mov dword ptr [ecx + eax*4 + {D}], edx', 'inc dword ptr [ecx + 0x128]']),
+    (0x0044026e, "8b7c240c8d5128", 0x00440275, ['mov edi, dword ptr [esp + 0xc]', 'lea edx, [ecx + {D}]']),
+    (0x0044028a, "73158d448128", 0x00440290, ['jae 0x4402a1', 'lea eax, [ecx + eax*4 + {D}]']),
+    (0x004402d6, "8d41288da42400000000", 0x004402e0, ['lea eax, [ecx + {D}]', 'lea esp, [esp]']),
+    (0x0044052f, "7e28578d7b2c", 0x00440535, ['jle 0x440559', 'push edi', 'lea edi, [ebx + {D4}]']),
+    (0x00440f75, "8d732ceb06", 0x00440f7a, ['lea esi, [ebx + {D4}]', 'jmp 0x440f80']),
+    (0x00441ad1, "76148d4d28", 0x00441ad6, ['jbe 0x441ae7', 'lea ecx, [ebp + {D}]']),
+    (0x00441aed, "73678d7c9d28", 0x00441af3, ['jae 0x441b56', 'lea edi, [ebp + ebx*4 + {D}]']),
+    (0x00441b97, "8d7d288d9b00000000", 0x00441ba0, ['lea edi, [ebp + {D}]', 'lea ebx, [ebx]']),
+    (0x00441c49, "8d4f288d642400", 0x00441c50, ['lea ecx, [edi + {D}]', 'lea esp, [esp]']),
+    (0x00441d2a, "8d74b72889742420", 0x00441d32, ['lea esi, [edi + esi*4 + {D}]', 'mov dword ptr [esp + 0x20], esi']),
+    (0x00441fc0, "8b6c24188d7328", 0x00441fc7, ['mov ebp, dword ptr [esp + 0x18]', 'lea esi, [ebx + {D}]']),
+    (0x00442020, "8b6c24188d7328", 0x00442027, ['mov ebp, dword ptr [esp + 0x18]', 'lea esi, [ebx + {D}]']),
+    (0x004422f1, "76168d7b28", 0x004422f6, ['jbe 0x442309', 'lea edi, [ebx + {D}]']),
+    (0x004424be, "76168d7b28", 0x004424c3, ['jbe 0x4424d6', 'lea edi, [ebx + {D}]']),
+    (0x004424f2, "76168d7b28", 0x004424f7, ['jbe 0x44250a', 'lea edi, [ebx + {D}]']),
+    (0x0044266f, "76168d7b28", 0x00442674, ['jbe 0x442687', 'lea edi, [ebx + {D}]']),
+    (0x00442871, "76168d7b28", 0x00442876, ['jbe 0x442889', 'lea edi, [ebx + {D}]']),
+    (0x004429bf, "76168d7b28", 0x004429c4, ['jbe 0x4429d7', 'lea edi, [ebx + {D}]']),
+    (0x00442a9b, "8d5e288bff", 0x00442aa0, ['lea ebx, [esi + {D}]', 'mov edi, edi']),
+    (0x00442b0f, "76418d7e28", 0x00442b14, ['jbe 0x442b52', 'lea edi, [esi + {D}]']),
+    (0x00442b90, "7622538d5f28", 0x00442b96, ['jbe 0x442bb4', 'push ebx', 'lea ebx, [edi + {D}]']),
+    (0x00442bcc, "7618578d7b28", 0x00442bd2, ['jbe 0x442be6', 'push edi', 'lea edi, [ebx + {D}]']),
+    (0x00442bfc, "7631568d7328", 0x00442c02, ['jbe 0x442c2f', 'push esi', 'lea esi, [ebx + {D}]']),
+    (0x00442c51, "8b4628508bce", 0x00442c57, ['mov eax, dword ptr [esi + {D}]', 'push eax', 'mov ecx, esi']),
+    (0x004434a7, "8b462c508bce", 0x004434ad, ['mov eax, dword ptr [esi + {D4}]', 'push eax', 'mov ecx, esi']),
+    (0x00443a9c, "7624538d5e28", 0x00443aa2, ['jbe 0x443ac2', 'push ebx', 'lea ebx, [esi + {D}]']),
+    (0x00443bbb, "8d732c8bff", 0x00443bc0, ['lea esi, [ebx + {D4}]', 'mov edi, edi']),
+    (0x00442005, "8b44bb285f", 0x0044200a, ['mov eax, dword ptr [ebx + edi*4 + {D}]', 'pop edi']),
+    (0x0044206e, "8b44bb285f", 0x00442073, ['mov eax, dword ptr [ebx + edi*4 + {D}]', 'pop edi']),
+]
+CL_N_RANGE, CL_N_DEFAULT = (64, 256), 128
+CL_N = CL_N_DEFAULT
+CL_LIST = HL_VA + 0x153000                       # CL_N pointers in .crhl's zero tail (linger's pool ends +0x153000)
+CL_CAVES = HL_VA + 0x1F200                       # .. +0x1FE00 the caves (free up to the cookie at +0x20000)
+CL_CAVES_END = HL_VA + 0x1FE00
+CL_PCAVE = HL_VA + 0x1FE00                       # .. +0x1FF00 clpolice's cave
+assert CL_LIST + 4 * CL_N_RANGE[1] <= HL_VA + HL_VSIZE
+
+
+def _carlimit():
+    d = CL_LIST - TRAFFIC_MGR
+    p, at = [], CL_CAVES
+    for site, orig, end, lines in CL_SITES:
+        orig = bytes.fromhex(orig)
+        asm_ = "\n".join(l.format(D=f"{d:#x}", D4=f"{d + 4:#x}") for l in lines) + f"\njmp {end:#x}"
+        code = _s2asm(asm_, at, CL_CAVES_END)
+        p.append((site, orig, _s2jmp(site, at, len(orig)), f"car list: {lines[0].split(',')[0]} -> the {CL_N}-car list"))
+        p.append((at, bytes(len(code)), code, f"car list cave for {site:#x}"))
+        at += (len(code) + 3) & ~3
+    cap = _s2asm(f"""
+        cmp dword ptr [esi+0x128], {CL_N:#x}
+        jb 0x00440112
+        jmp 0x004400fd
+    """, at, CL_CAVES_END)
+    p.append((0x004400F4, bytes.fromhex("83be28010000407215"), _s2jmp(0x004400F4, at, 9),
+              f"create car: the list holds {CL_N} (was 64)"))
+    p.append((at, bytes(len(cap)), cap, "car cap cave"))
+    at += (len(cap) + 3) & ~3
+    rf = _s2asm(f"""
+        push eax
+        push ecx
+        push edx
+        mov ecx, dword ptr [edi+0x128]
+        xor edx, edx
+    count:
+        dec ecx
+        js counted
+        mov eax, dword ptr [ecx*4+{CL_LIST:#x}]
+        test eax, eax
+        je count
+        cmp dword ptr [eax+0xc8c], 1
+        jne count
+        inc edx
+        jmp count
+    counted:
+        mov eax, dword ptr [esp+8]
+        add eax, edx
+        cmp eax, {CL_N}
+        jbe clamped
+        mov eax, {CL_N}
+    clamped:
+        mov dword ptr [edi+0x12c], eax
+        pop edx
+        pop ecx
+        add esp, 4
+        cmp eax, dword ptr [edi+0x128]
+        jbe 0x004431b3
+        jmp 0x00442dee
+    """, at, CL_CAVES_END)
+    p.append((0x00442DE2, b"\xe9" + struct.pack("<i", RACERFREE_CAVE - (0x00442DE2 + 5)) + b"\x90" * 7,
+              _s2jmp(0x00442DE2, at, 12), f"traffic target + race opponents, clamped to {CL_N} (racerfree on the new list)"))
+    p.append((at, bytes(len(rf)), rf, "racerfree on the new list"))
+    at += len(rf)
+    p += [
+        (0x0043FF39, bytes.fromhex("6800010000"), b"\x68" + struct.pack("<I", 4 * CL_N),
+         f"car manager constructor: clear {CL_N} slots"),
+        (0x004671CD, struct.pack("<I", TRAFFIC_MGR + 0x28), struct.pack("<I", CL_LIST), "after a load: your car = new list[0]"),
+        (0x00469753, struct.pack("<I", TRAFFIC_MGR + 0x28), struct.pack("<I", CL_LIST), "minimap car icons: the new list"),
+        (0x0046979B, struct.pack("<I", TRAFFIC_MGR + 0x28), struct.pack("<I", CL_LIST), "minimap car icons: the new list"),
+    ]
+    assert at <= CL_CAVES_END, f"carlimit caves end at {at:#x}"
+    return p
+
+
+def _clpolice():
+    code = _s2asm(f"""
+        push ebp
+        xor ebp, ebp
+        xor eax, eax
+        xor ecx, ecx
+    count:
+        cmp ecx, dword ptr [edi+0x128]
+        jae counted
+        mov edx, dword ptr [ecx*4+{CL_LIST:#x}]
+        inc ecx
+        test edx, edx
+        je count
+        cmp dword ptr [edx+0xc8c], 2
+        jne count
+        inc eax
+        jmp count
+    counted:
+        cmp eax, {POLICE_MAX}
+        jae full
+        jmp 0x00442e47
+    full:
+        jmp 0x00442e7c
+    """, CL_PCAVE, CL_PCAVE + 0x100)
+    return [
+        (0x00442E3C, _s2jmp(0x00442E3C, POLICE_CAVE, 11), _s2jmp(0x00442E3C, CL_PCAVE, 11),
+         f"police cap (morepolice, max {POLICE_MAX}) counted on the new car list"),
+        (CL_PCAVE, bytes(len(code)), code, "morepolice on the new list"),
+    ]
+
+
+def set_carlimit(n):
+    global CL_N
+    lo, hi = CL_N_RANGE
+    if float(n) != int(float(n)) or not lo <= int(float(n)) <= hi:
+        raise ValueError(f"car limit {n} is not a whole number in {lo}..{hi}")
+    CL_N = int(float(n))
+    PATCHES["carlimit"] = _carlimit()
+    if "clheadlights" in PATCHES:
+        PATCHES["clheadlights"] = _clheadlights()
+
+
+set_carlimit(_saved("car_limit", CL_N_DEFAULT))
+PATCHES["clpolice"] = _clpolice()
+
+# ---- clheadlights (2026-11-14, player: "WAIT, the headlights is GONE!"): the headlights' own caves read the OLD
+# 64-slot list [0x02649368+0x28] (main cave: the lit-car search + "is it me", body cave: the car bodies). carlimit's
+# audit covered the game's code, not the .crhl caves, so with More cars the search found 0 cars every frame and the
+# cave left before its frame counter (read live: FRAMES 0, EFF 0, night 0.73). A cave scan (every extra's assembled
+# bytes, `[reg + reg*4 + 0x28]` and absolute 0x02649390..) found only these two and morepolice's (= clpolice).
+# Fix: a second copy of the main and body caves, assembled from the same headlights.py source with those four lines
+# on CL_LIST / CL_N, in the free raw gap after the effect text (+0x1A000, +0x1B000); `clheadlights` re-aims the two
+# hook jumps there (same length, stacked on headlights: ORDER_LAST), added by apply() with carlimit + headlights.
+CLH_MAIN = HL_VA + 0x1A000                       # .. +0x1B000
+CLH_BODY = HL_VA + 0x1B000                       # .. +0x1B800
+
+
+def _clheadlights():
+    import headlights as hl
+    from keystone import Ks, KS_ARCH_X86, KS_MODE_32
+    if "code" not in _HL_CACHE:
+        return []
+    c = _HL_CACHE["code"]
+    assert HL_TEXT + len(c["text"]) <= CLH_MAIN, "clheadlights: the effect text grew into the copy"
+
+    def swap(src, pairs):
+        for old, new in pairs:
+            assert src.count(old) == 1, f"clheadlights: {old!r} found {src.count(old)} times"
+            src = src.replace(old, new)
+        return src
+    main = swap(hl.cave_src(HL_DATA, "own", HL_TEXT, len(c["text"]) - 1, HL_DDS, len(c["dds"])), [
+        ("    mov ecx, dword ptr [ebx+0x128]\n    cmp ecx, 64\n    jbe cntok\n    mov ecx, 64\n",
+         f"    mov ecx, dword ptr [ebx+0x128]\n    cmp ecx, {CL_N}\n    jbe cntok\n    mov ecx, {CL_N}\n"),
+        ("mov eax, dword ptr [ebx+edx*4+0x28]", f"mov eax, dword ptr [edx*4+{CL_LIST:#x}]"),
+        ("cmp eax, dword ptr [ebx+0x28]", f"cmp eax, dword ptr [{CL_LIST:#x}]"),
+    ])
+    body = swap(hl.body_cave_src(HL_DATA), [
+        ("    cmp ebp, 64\n", f"    cmp ebp, {CL_N}\n"),
+        ("mov esi, dword ptr [ecx+ebp*4+0x28]", f"mov esi, dword ptr [ebp*4+{CL_LIST:#x}]"),
+    ])
+    ks = Ks(KS_ARCH_X86, KS_MODE_32)
+    m, b = bytes(ks.asm(main, CLH_MAIN)[0]), bytes(ks.asm(body, CLH_BODY)[0])
+    assert CLH_MAIN + len(m) <= CLH_BODY and CLH_BODY + len(b) <= HL_VA + 0x1B800 <= BLINK_DOOR
+    jmp = lambda frm, to, size: b"\xe9" + struct.pack("<i", to - (frm + 5)) + b"\x90" * (size - 5)
+    return [
+        (hl.HOOK, jmp(hl.HOOK, HL_VA, 7), jmp(hl.HOOK, CLH_MAIN, 7),
+         f"headlights: the lit-car search on carlimit's list ({CL_N} cars)"),
+        (hl.BODY_HOOK, jmp(hl.BODY_HOOK, HL_BODY, 5), jmp(hl.BODY_HOOK, CLH_BODY, 5),
+         f"headlights: car bodies lit, on carlimit's list ({CL_N} cars)"),
+        (CLH_MAIN, bytes(len(m)), m, f"headlights main cave on the new list ({len(m)} bytes)"),
+        (CLH_BODY, bytes(len(b)), b, f"headlights body cave on the new list ({len(b)} bytes)"),
+    ]
+
+
+PATCHES["clheadlights"] = _clheadlights()
+
+
+# ---- boardbridge: race billboards come back near (not on) bridges (player 2026-11-12 modal "Measure to the deck":
+# "No race billboards on the plateaus"). A new race offer (0x00440520..: the board's spot 100..175 m away) is refused
+# when the static-object query 0x00453fc0(class 0x80 = bridges, point, 60) finds a bridge whose BALL (centre [+0xa18],
+# radius [+0x8b4]) + 60 m holds the spot (0x004406b8), and the course's end is trimmed back while its last point is in
+# such a ball (0x00440730 / 0x00440764; fewer than 100 points left = no offer). The player's 420 m bridge has a 211 m
+# ball: no boards on the cliffs at either end. BB_CAVE answers the same question (thiscall static manager 0x026b1aa0:
+# list +0, count +0x5000; args class, point*, margin; ret 0xc; the object or 0) against the bridge's own FOOTPRINT: the
+# model box (min *[model+0x25c], size *[model+0x29c], object coordinates) through the object's matrix (rows right +0,
+# forward +0x20, position +0x30), the distance outside it in X / Z (height ignored, so under the deck is 0), and the
+# player's margin (<=: at margin 0 the footprint itself, under the deck, stays refused). An object without a model box keeps the stock ball test. Only these three calls; the course props
+# (0x00441334, 10 m) and the AI's bridge physics / look-ahead (0x0043dc19, 0x0043dcb1, 0x0043eb1e) are untouched.
+BB_MARGIN_RANGE, BB_MARGIN_DEFAULT = (0.0, 60.0), 60.0
+BB_MARGIN = BB_MARGIN_DEFAULT
+BB_CAVE = HL_VA + 0x1DC00                        # .. +0x1DD80
+BB_DATA = HL_VA + 0x1DD80                        # margin, margin^2, 0.5, abs mask
+BB_CALLS = (0x004406B8, 0x00440730, 0x00440764)
+# 2026-11-13 night (player, played: a board at the start of the Type-02 bridge (-120, 12, 419) and one on the ground
+# beside the Type-05 bridge (872, 17, -834)): the BOARD does not stand on the course start that 0x004406b8 tests. Read
+# live (re-tools\bridgeboard.py): the start was 18.5 m from the deck (allowed at margin 15), the board 0 m. 0x00440cc2..
+# 0x00440e6e puts it at course point 6 + 0.4 x max(10, road width) sideways, at the TERRAIN height (0x0042b9c0: under a
+# deck it stands on the ground below). BB_BOARD replaces the board's `call 0x00453d10` (the static manager's "new
+# object", thiscall, args name, pos*, look*, ..; [esp+4] = the board position) at 0x00440e6e: the same footprint test
+# (BB_CAVE, the player's margin) on the REAL board position; near a bridge the offer is dropped exactly like the stock
+# too-short course (0x00440772: course count 0, return 0) after the 5 pushed arguments are taken off - the game offers
+# again later. Otherwise the stock call, back at 0x00440e73.
+BB_BOARD = HL_VA + 0x1DD90                       # .. +0x1DE00
+BB_BOARD_SITE = 0x00440E6E
+
+
+def _boardbridge():
+    cave = _s2asm(f"""
+        push ebx
+        push esi
+        push edi
+        push ebp
+        mov edi, ecx
+        mov ebp, dword ptr [esp+0x18]
+        xor esi, esi
+    lp:
+        cmp esi, dword ptr [edi+0x5000]
+        jae none
+        mov ebx, dword ptr [edi+esi*4]
+        mov eax, dword ptr [esp+0x14]
+        test dword ptr [ebx+0x9d0], eax
+        je nx
+        mov eax, dword ptr [ebx+0x8a4]
+        test eax, eax
+        je ball
+        mov ecx, dword ptr [eax+0x25c]
+        test ecx, ecx
+        je ball
+        mov edx, dword ptr [eax+0x29c]
+        test edx, edx
+        je ball
+        movss xmm0, dword ptr [ebp]
+        subss xmm0, dword ptr [ebx+0x30]
+        movss xmm1, dword ptr [ebp+4]
+        subss xmm1, dword ptr [ebx+0x34]
+        movss xmm2, dword ptr [ebp+8]
+        subss xmm2, dword ptr [ebx+0x38]
+        movaps xmm3, xmm0
+        mulss xmm3, dword ptr [ebx]
+        movaps xmm4, xmm1
+        mulss xmm4, dword ptr [ebx+4]
+        addss xmm3, xmm4
+        movaps xmm4, xmm2
+        mulss xmm4, dword ptr [ebx+8]
+        addss xmm3, xmm4
+        movaps xmm5, xmm0
+        mulss xmm5, dword ptr [ebx+0x20]
+        movaps xmm4, xmm1
+        mulss xmm4, dword ptr [ebx+0x24]
+        addss xmm5, xmm4
+        movaps xmm4, xmm2
+        mulss xmm4, dword ptr [ebx+0x28]
+        addss xmm5, xmm4
+        movss xmm6, dword ptr [edx]
+        mulss xmm6, dword ptr [{BB_DATA + 8:#x}]
+        movss xmm7, dword ptr [ecx]
+        addss xmm7, xmm6
+        subss xmm3, xmm7
+        movss xmm4, dword ptr [{BB_DATA + 12:#x}]
+        andps xmm3, xmm4
+        subss xmm3, xmm6
+        xorps xmm4, xmm4
+        maxss xmm3, xmm4
+        movss xmm6, dword ptr [edx+8]
+        mulss xmm6, dword ptr [{BB_DATA + 8:#x}]
+        movss xmm7, dword ptr [ecx+8]
+        addss xmm7, xmm6
+        subss xmm5, xmm7
+        movss xmm4, dword ptr [{BB_DATA + 12:#x}]
+        andps xmm5, xmm4
+        subss xmm5, xmm6
+        xorps xmm4, xmm4
+        maxss xmm5, xmm4
+        mulss xmm3, xmm3
+        mulss xmm5, xmm5
+        addss xmm3, xmm5
+        comiss xmm3, dword ptr [{BB_DATA + 4:#x}]
+        jbe hit
+        jmp nx
+    ball:
+        lea edx, [ebx+0xa18]
+        mov ecx, ebp
+        call 0x00454d50
+        fsub dword ptr [ebx+0x8b4]
+        fsub dword ptr [{BB_DATA:#x}]
+        fldz
+        fcomip st(1)
+        fstp st(0)
+        ja hit
+    nx:
+        inc esi
+        jmp lp
+    hit:
+        mov eax, ebx
+        jmp out
+    none:
+        xor eax, eax
+    out:
+        pop ebp
+        pop edi
+        pop esi
+        pop ebx
+        ret 0xc
+    """, BB_CAVE, BB_DATA)
+    data = struct.pack("<fffI", BB_MARGIN, BB_MARGIN * BB_MARGIN, 0.5, 0x7FFFFFFF)
+    p = [(BB_CAVE, bytes(len(cave)), cave, f"billboard bridge test: the deck footprint + {BB_MARGIN:g} m"),
+         (BB_DATA, bytes(len(data)), data, f"billboard bridge margin {BB_MARGIN:g} m")]
+    for site in BB_CALLS:
+        p.append((site, b"\xe8" + struct.pack("<i", 0x00453FC0 - (site + 5)), b"\xe8" + struct.pack("<i", BB_CAVE - (site + 5)),
+                  f"race offer: the bridge test measures to the deck (+{BB_MARGIN:g} m), not the bridge's ball"))
+    board = _s2asm(f"""
+        mov eax, dword ptr [esp+4]
+        push ecx
+        push dword ptr [{BB_DATA:#x}]
+        push eax
+        push 0x80
+        mov ecx, 0x026b1aa0
+        call {BB_CAVE:#x}
+        pop ecx
+        test eax, eax
+        jne refuse
+        call 0x00453d10
+        jmp 0x00440e73
+    refuse:
+        add esp, 0x14
+        mov dword ptr [edi+0x13d88], 0
+        pop ebx
+        xor eax, eax
+        pop edi
+        add esp, 0x100
+        ret
+    """, BB_BOARD, BB_BOARD + 0x70)
+    p.append((BB_BOARD, bytes(len(board)), board, f"race board: its REAL spot (course point 6 + side) tested too"))
+    p.append((BB_BOARD_SITE, b"\xe8" + struct.pack("<i", 0x00453D10 - (BB_BOARD_SITE + 5)),
+              b"\xe9" + struct.pack("<i", BB_BOARD - (BB_BOARD_SITE + 5)),
+              f"race offer: no board within {BB_MARGIN:g} m of a bridge's deck (the board's own spot)"))
+    return p
+
+
+def set_boardbridge(m):
+    global BB_MARGIN
+    lo, hi = BB_MARGIN_RANGE
+    if not lo <= float(m) <= hi:
+        raise ValueError(f"billboard bridge margin {m} m is outside {lo:g}..{hi:g}")
+    BB_MARGIN = float(m)
+    PATCHES["boardbridge"] = _boardbridge()
+
+
+set_boardbridge(_saved("board_bridge_m", BB_MARGIN_DEFAULT))
+
+
+# ---- kerbs: the sidewalks' collision back, as in the 2008 original (2026-11-14, parked #11; player in the 2008 game
+# from the Media Contact installer: "The sidewalk is really making the wheels up"). investigations\2026-11-14-kerbs:
+# the 2008 and 2011 World.pak are byte-identical (820 of 821 entries; MeshShape.dat, SideWalks.msh, Roads.msh all
+# equal) - the EXE changed. Each part's pavement collision MeshShape.dat (0x0042e420) is a btOptimizedBvh saved by
+# 2008's Bullet (object 0xA8 bytes: the 2008 deSerializeInPlace 0x00561f50 `add edx, 0xa8`); the 2011 exe's newer
+# Bullet reads the nodes at +0xB0 (0x00524ef0 -> 0x005251d4 `lea ebp, [esi+0xb0]`), 8 bytes off, so every query of
+# the shipped trees answers nothing and the wheels never climb a sidewalk. Fix: build each tree fresh from the
+# file's own triangles at load (Bullet's buildBvh, 16,219 triangles in all) instead of plugging in the stale one:
+#   0x0042e60f `push esi(0); push 1; push edi; mov ecx, eax; call btBvhTriangleMeshShape(mesh, quantized 1, build 0)`
+#     -> KB_CAVE: the same call with build 1 (the ctor 0x00519330 builds a 0xB0 btOptimizedBvh into +0x34, owns +0x39)
+#   0x0042e62a `mov [eax+0x34], ecx; mov byte [eax+0x39], 0` (the stale tree, not owned) -> nops
+KB_CAVE = HL_VA + 0x1B800                        # .. +0x1B840 (after clheadlights' copies, before BLINK_DOOR)
+
+
+def _kerbs():
+    cave = _s2asm("""
+        push 1
+        push 1
+        push edi
+        mov ecx, eax
+        call 0x00519330
+        jmp 0x0042e61e
+    """, KB_CAVE, KB_CAVE + 0x40)
+    return [
+        (0x0042E60F, bytes.fromhex("566a01578bc8e816ad0e00"), _s2jmp(0x0042E60F, KB_CAVE, 11),
+         "sidewalk collision: Bullet builds each part's tree from its triangles (the 2008 layout no longer fits)"),
+        (0x0042E62A, bytes.fromhex("894834c6403900"), b"\x90" * 7,
+         "sidewalk collision: keep the fresh tree (not the file's stale one)"),
+        (KB_CAVE, bytes(len(cave)), cave, "sidewalk collision: the build cave"),
+    ]
+
+
+PATCHES["kerbs"] = _kerbs()
+
+
+# ---- smarttraffic: traffic that predicts, gives way, breaks gridlock and escapes piles (player 2026-11-14: "make the
+# traffic smart ... avoid collisions from racers or other cars, and get out of a pile by moving smartly avoiding the
+# stopping cars or things or the static objects"; modals: gentle nudge allowed, move over or brake - from behind only
+# attentive drivers, honk only when stuck long). The stock brain (state 2, 0x0043c660) writes throttle / pedal / steering,
+# then at 0x0043cc08 `push 0; mov ecx, esi; call 0x00434170` asks "something ahead?" (a box on my line to my aim point,
+# no notion of intent or right of way): returned 1 -> stuck timer zeroed every frame + a honk, never escalating =
+# two cars that are each other's answer wait forever. Now TRAFFIC cars ([esi+0xc8c] == 3) call crdrive.dll
+# cr_traffic(car, list, count) (traffic.rs: prediction, IDM following, right of way, gridlock loop breaking, the escape
+# planner with rays through the game's own raycaster [0x0261002C], dodging, going around static things) and branch on
+# its answer: 2 -> stuck timer zeroed, on at 0x0043cc6b (no honk); 1 -> 0x0043cd43 (the stock "something ahead" path:
+# honk if slow); 0 / not traffic / no DLL -> the stock call. Design + proofs: investigations\2026-11-14-traffic.
+ST_CAVE = HL_VA + 0x1FF00                        # .. +0x20000 (the cookie): the door, then "crdrive.dll\0cr_traffic\0"
+ST_END = HL_VA + 0x20000
+ST_STATE = HL_VA + 0x153400                      # zero tail after carlimit's list: dword state (0 / 1 / -1), fn
+ST_FN = ST_STATE + 4
+assert ST_STATE >= CL_LIST + 4 * CL_N_RANGE[1] and ST_FN + 4 <= HL_VA + HL_VSIZE
+
+
+def _smarttraffic():
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_traffic\0"
+
+    def build(s_dll):
+        s_fn = s_dll + len(DT_DLL_NAME) + 1
+        return _s2asm(f"""
+            cmp dword ptr [esi+0xc8c], 3
+            jne stock
+            cmp dword ptr [{ST_STATE:#x}], 0
+            jne ready
+            pushad
+            mov dword ptr [{ST_STATE:#x}], -1
+            call {DT_LOADER:#x}
+            cmp dword ptr [{DT_LOADED:#x}], 1
+            jne out
+            push {s_dll:#x}
+            call dword ptr [{IAT_LOADLIBRARYA:#x}]
+            test eax, eax
+            jz out
+            push {s_fn:#x}
+            push eax
+            call dword ptr [{IAT_GETPROCADDRESS:#x}]
+            test eax, eax
+            jz out
+            mov dword ptr [{ST_FN:#x}], eax
+            mov dword ptr [{ST_STATE:#x}], 1
+        out:
+            popad
+        ready:
+            cmp dword ptr [{ST_STATE:#x}], 1
+            jne stock
+            push dword ptr [{TRAFFIC_MGR + 0x128:#x}]
+            push {TRAFFIC_MGR + 0x28:#x}
+            push esi
+            call dword ptr [{ST_FN:#x}]
+            add esp, 12
+            cmp eax, 2
+            je silent
+            cmp eax, 1
+            je ahead
+        stock:
+            push 0
+            mov ecx, esi
+            call 0x00434170
+            jmp 0x0043cc11
+        ahead:
+            jmp 0x0043cd43
+        silent:
+            xorps xmm0, xmm0
+            movss dword ptr [esi+0x1eb0], xmm0
+            jmp 0x0043cc6b
+        """, ST_CAVE, ST_END)
+    code = build(ST_CAVE + 0x80)
+    s_dll = ST_CAVE + ((len(code) + 3) & ~3)
+    code = build(s_dll)
+    assert s_dll + len(strs) <= ST_END, f"smarttraffic door + names: {s_dll + len(strs) - ST_CAVE} bytes"
+    blob = code + bytes(s_dll - ST_CAVE - len(code)) + strs
+    return [
+        (0x0043CC08, bytes.fromhex("6a008bcee85f75ffff"), _s2jmp(0x0043CC08, ST_CAVE, 9),
+         "smart traffic: traffic cars ask crdrive.dll cr_traffic instead of the stock 'something ahead?' check"),
+        (ST_CAVE, bytes(len(blob)), blob, f"smart traffic door ({len(code)} bytes) + crdrive.dll / cr_traffic"),
+    ]
+
+
+PATCHES["smarttraffic"] = _smarttraffic()
+
+
+# ---- hairpins: AI follows hairpins (list item #9, player 2026-11-28: "Traffics and AI racers was taking a shortcut
+# when on hairpin turns ... fix that without making them worse at the roads"; modal: racers "steer near, brake early",
+# traffic "new routes continue from the old one", its own panel box, on). Measured first: investigations\
+# 2026-11-28-hairpin\README.txt. Logic in crdrive hairpin.rs (+ its old-vs-new sim on the player's roads).
+#  RACERS: the brain (state 3, 0x0043ea60) sets throttle / pedal from its local aim direction (+0x7f4c x .. +0x7f54
+#  z) and then steers by the same direction. Door at 0x0043f181 (`comiss xmm0, xmm4; movss xmm3, [0x569018]`, the
+#  steering block's start): cr_hp_racer(car) may rewrite the direction toward a nearer place on the route (only where
+#  the line to the brain's aim would cut more than 2.5 m inside) and the speed (the stricter of the brain's, the near
+#  aim's and a braking plan for the tight bends ahead); then xmm4 = the new z, the two instructions, on at 0x0043f18c.
+#  TRAFFIC: the brain (state 2, 0x0043c660) renews its 20-point route only at count - 2 <= target, replacing it.
+#  Door at 0x0043c762 (`lea eax, [ecx-2]; cmp [esi+0x7f48], eax; jb 0x0043c8ef`, ecx = count >= 2):
+#  cr_hp_traffic(car) may append the next route 8 points before the end (the game's own builder 0x00432760, the
+#  stock start and far point), then the stock test runs on the (new) count.
+#  Both: xmm0-7 kept around the call (the brains keep values in them), pushad / popad, the DLL found once by the
+#  shared loader (HP_STATE 0 untried / 1 ok / -1 failed: no DLL or an older one without the exports -> shipped code).
+HP_CAVE = HL_VA + 0x1B840                        # .. HP_END: free .crhl gap after kerbs' cave (KB_CAVE .. +0x1B840)
+HP_END = HL_VA + 0x1C000                         # BLINK_DOOR
+assert KB_CAVE + 0x40 <= HP_CAVE and HP_END <= BLINK_DOOR
+HP_STATE = HL_VA + 0x159000                      # zero tail, after racerchase's block: state, cr_hp_racer, cr_hp_traffic
+HP_RFN = HP_STATE + 4
+HP_TFN = HP_STATE + 8
+assert HP_STATE >= HL_VA + 0x158014 and HP_TFN + 4 <= HL_VA + HL_VSIZE   # past racerchase PC_STATE..PC_HEAT (defined below; tailcheck.py checks)
+HP_NAMES = ("cr_hp_racer", "cr_hp_traffic")
+
+
+def _hp_call(fn):
+    """call fn(esi) with every general register and xmm0-7 kept"""
+    save = "".join(f"    movups xmmword ptr [esp+{16 * i:#x}], xmm{i}\n" for i in range(8))
+    load = "".join(f"    movups xmm{i}, xmmword ptr [esp+{16 * i:#x}]\n" for i in range(8))
+    return ("    sub esp, 0x80\n" + save + "    pushad\n    push esi\n"
+            f"    call dword ptr [{fn:#x}]\n    add esp, 4\n    popad\n" + load + "    add esp, 0x80\n")
+
+
+def _hp_build(s_dll):
+    s_r = s_dll + len(DT_DLL_NAME) + 1
+    s_t = s_r + len(HP_NAMES[0]) + 1
+    loader = _s2asm(f"""
+    cmp dword ptr [{HP_STATE:#x}], 0
+    jne l_done
+    pushad
+    mov dword ptr [{HP_STATE:#x}], -1
+    call {DT_LOADER:#x}
+    cmp dword ptr [{DT_LOADED:#x}], 1
+    jne l_out
+    push {s_dll:#x}
+    call dword ptr [{IAT_LOADLIBRARYA:#x}]
+    test eax, eax
+    jz l_out
+    mov ebx, eax
+    push {s_r:#x}
+    push ebx
+    call dword ptr [{IAT_GETPROCADDRESS:#x}]
+    test eax, eax
+    jz l_out
+    mov dword ptr [{HP_RFN:#x}], eax
+    push {s_t:#x}
+    push ebx
+    call dword ptr [{IAT_GETPROCADDRESS:#x}]
+    test eax, eax
+    jz l_out
+    mov dword ptr [{HP_TFN:#x}], eax
+    mov dword ptr [{HP_STATE:#x}], 1
+l_out:
+    popad
+l_done:
+    ret
+""", HP_CAVE, HP_END)
+    r_at = HP_CAVE + len(loader)
+    racer = _s2asm(f"""
+    call {HP_CAVE:#x}
+    cmp dword ptr [{HP_STATE:#x}], 1
+    jne r_stock
+{_hp_call(HP_RFN)}
+    movss xmm4, dword ptr [esi+0x7f54]
+r_stock:
+    comiss xmm0, xmm4
+    movss xmm3, dword ptr [0x569018]
+    jmp 0x0043f18c
+""", r_at, HP_END)
+    t_at = r_at + len(racer)
+    traffic = _s2asm(f"""
+    call {HP_CAVE:#x}
+    cmp dword ptr [{HP_STATE:#x}], 1
+    jne t_stock
+{_hp_call(HP_TFN)}
+    mov ecx, dword ptr [esi+0x7f44]
+t_stock:
+    lea eax, [ecx-2]
+    cmp dword ptr [esi+0x7f48], eax
+    jb 0x0043c8ef
+    jmp 0x0043c771
+""", t_at, HP_END)
+    return loader + racer + traffic, r_at, t_at
+
+
+def _hairpins():
+    nul = bytes(1)
+    strs = DT_DLL_NAME.encode() + nul + HP_NAMES[0].encode() + nul + HP_NAMES[1].encode() + nul
+    code, _, _ = _hp_build(HP_CAVE + 0x300)
+    s_dll = HP_CAVE + ((len(code) + 3) & ~3)
+    code, racer_at, traffic_at = _hp_build(s_dll)
+    assert s_dll + len(strs) <= HP_END, f"hairpins doors + names: {s_dll + len(strs) - HP_CAVE} bytes"
+    blob = code + bytes(s_dll - HP_CAVE - len(code)) + strs
+    return [
+        (0x0043F181, bytes.fromhex("0f2fc4f30f101d18905600"), _s2jmp(0x0043F181, racer_at, 11),
+         "hairpins: racers steer + brake through crdrive.dll cr_hp_racer before steering"),
+        (0x0043C762, bytes.fromhex("8d41fe3986487f00000f827e010000"), _s2jmp(0x0043C762, traffic_at, 15),
+         "hairpins: traffic appends its next route early (crdrive.dll cr_hp_traffic)"),
+        (HP_CAVE, bytes(len(blob)), blob, f"hairpins loader + doors ({len(code)} bytes) + crdrive.dll / names"),
+    ]
+
+
+def hp_doors():
+    """(racer door, traffic door): the two door addresses in HP_CAVE (each starts with `call loader`)"""
+    return tuple(va + 5 + struct.unpack("<i", new[1:5])[0] for va, _, new, _ in PATCHES["hairpins"][:2])
+
+
+PATCHES["hairpins"] = _hairpins()
+
+# ---- sirens: each police car its OWN siren, following it (audio Stage 3; the player's modal 2026-11-22: "sirens = EACH
+# POLICE CAR ITS OWN, following it (Hrn10/11, random pitch per loop as original)"; built 2026-11-28, crdrive sirens.rs).
+# The chase brain (state 4) asks for the siren every frame while the car holds no horn handle: 0x0043d5b2
+# `cmp [esi+0x7ff8], ebx; jne 0x0043d5ce; push esi; mov ecx, 0x026b70b8; call 0x0046d3f0` (PlayHorn, thiscall, ret 4:
+# ONE shared siren voice, placed once, only within 50 m) `; xorps xmm1, xmm1; mov [esi+0x7ff8], eax`.
+# Door: that call -> SR_CAVE: crdrive.dll cr_siren(car) (remember the car; the DLL plays, follows and fades every
+# chasing car's own Hrn10 / Hrn11 voices from the echoes' frame door) and answer 0 (no handle: the brain asks again
+# next frame). No DLL / no export -> the game's own PlayHorn (the shipped siren). eax = 0 for the caller; every other
+# general register and xmm0-7 kept; the stack exactly as PlayHorn leaves it (ret 4). SETTINGS +80 = 1: the DLL's switch.
+SR_CAVE = HL_VA + 0x1BC00                        # .. SR_END: the unused end of hairpins' gap (its doors + names end +0x1B9EA)
+SR_END = HL_VA + 0x1C000                         # BLINK_DOOR
+SR_STATE = HL_VA + 0x159010                      # zero tail after hairpins' HP_STATE..HP_TFN: state (0 / 1 / -1), fn
+SR_FN = SR_STATE + 4
+assert SR_STATE >= HP_TFN + 4 and SR_FN + 4 <= HL_VA + HL_VSIZE
+SR_NAME = "cr_siren"
+
+
+def _sr_build(s_dll):
+    s_fn = s_dll + len(DT_DLL_NAME) + 1
+    save = "".join(f"    movups xmmword ptr [esp+{16 * i:#x}], xmm{i}\n" for i in range(8))
+    load = "".join(f"    movups xmm{i}, xmmword ptr [esp+{16 * i:#x}]\n" for i in range(8))
+    return _s2asm(f"""
+    cmp dword ptr [{SR_STATE:#x}], 0
+    jne s_known
+    pushad
+    mov dword ptr [{SR_STATE:#x}], -1
+    call {DT_LOADER:#x}
+    cmp dword ptr [{DT_LOADED:#x}], 1
+    jne s_out
+    push {s_dll:#x}
+    call dword ptr [{IAT_LOADLIBRARYA:#x}]
+    test eax, eax
+    jz s_out
+    push {s_fn:#x}
+    push eax
+    call dword ptr [{IAT_GETPROCADDRESS:#x}]
+    test eax, eax
+    jz s_out
+    mov dword ptr [{SR_FN:#x}], eax
+    mov dword ptr [{SR_STATE:#x}], 1
+s_out:
+    popad
+s_known:
+    cmp dword ptr [{SR_STATE:#x}], 1
+    jne s_stock
+    sub esp, 0x80
+{save}    pushad
+    push dword ptr [esp+0xa4]
+    call dword ptr [{SR_FN:#x}]
+    add esp, 4
+    popad
+{load}    add esp, 0x80
+    xor eax, eax
+    ret 4
+s_stock:
+    jmp 0x0046d3f0
+""", SR_CAVE, SR_END)
+
+
+def _sirens():
+    nul = bytes(1)
+    strs = DT_DLL_NAME.encode() + nul + SR_NAME.encode() + nul
+    code = _sr_build(SR_CAVE + 0x200)
+    s_dll = SR_CAVE + ((len(code) + 3) & ~3)
+    code = _sr_build(s_dll)
+    assert s_dll + len(strs) <= SR_END, f"sirens door + names: {s_dll + len(strs) - SR_CAVE} bytes"
+    hp = [p for p in PATCHES["hairpins"] if p[0] == HP_CAVE][0]
+    assert HP_CAVE + len(hp[2]) <= SR_CAVE, "hairpins' doors grew into the sirens cave"
+    blob = code + bytes(s_dll - SR_CAVE - len(code)) + strs
+    return [
+        (0x0043D5C0, bytes.fromhex("e82bfe0200"), b"\xe8" + struct.pack("<i", SR_CAVE - (0x0043D5C0 + 5)),
+         "sirens: the chase brain's siren request -> crdrive.dll cr_siren (each police car its own siren)"),
+        (SR_CAVE, bytes(len(blob)), blob, f"sirens door ({len(code)} bytes) + crdrive.dll / cr_siren"),
+        (DT_SETTINGS + 80, bytes(4), struct.pack("<I", 1), "sirens: on (crdrive.dll reads SETTINGS +80)"),
+    ]
+
+
+PATCHES["sirens"] = _sirens()
+
+
+# ---- smartracers: racers that look ahead (player 2026-11-14 evening: "now for racers. Can we make it aware, too? But I
+# need radio buttons too for this because these shipped blind racers usually what makes this game a chaos"; modals:
+# Blind / Reckless / Aware, aware racers avoid traffic, police and each other but still fight the player; police later
+# with the same buttons). The shipped racer brain (state 3, 0x0043ea60) swerves at the last moment around the first box
+# on its line (0x00434170 at 0x0043eeed + an aim offset of one car width), never brakes, never looks ahead in time. At
+# 0x0043f217 `cmp dword ptr [esi+0x7f98], ebp` (it has written throttle / pedal / steering; the stuck timer follows)
+# RACERS ([esi+0xc8c] == 1) call crdrive.dll cr_racer(car, list, count, mode) (racer.rs: prediction, overtaking lines,
+# rays + remembered poles; Reckless never lifts off, Aware also brakes; the player is never avoided), which may rewrite
+# the controls; then the compare is redone (ebp = 0 and xmm0 = 0, as the code after it expects). Blind = the extra off:
+# no door, the shipped code untouched. Mode = racer_mode: 1 Reckless, 2 Aware. Proofs: investigations\2026-11-14-traffic.
+RC_CAVE = HL_DDS + 0x100080                      # .. RC_END: after the reflector cookie (1,048,704 bytes)
+RC_END = HL_VA + HL_RSIZE - 0x10                 # the section's end marker
+RC_STATE = HL_VA + 0x153410                      # zero tail, after smarttraffic's: dword state (0 / 1 / -1), fn
+RC_FN = RC_STATE + 4
+assert RC_STATE >= ST_FN + 4 and RC_FN + 4 <= HL_VA + HL_VSIZE
+RACER_MODE_RANGE = (1.0, 2.0)                    # 1 Reckless, 2 Aware (Blind = the extra off)
+RACER_MODE_DEFAULT = 2.0
+RACER_MODE = RACER_MODE_DEFAULT
+RACER_MODE_NAMES = {1: "Reckless", 2: "Aware"}
+
+
+def _smartracers(mode):
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_racer\0"
+
+    def build(s_dll):
+        s_fn = s_dll + len(DT_DLL_NAME) + 1
+        return _s2asm(f"""
+            cmp dword ptr [esi+0xc8c], 1
+            jne done
+            cmp dword ptr [{RC_STATE:#x}], 0
+            jne ready
+            pushad
+            mov dword ptr [{RC_STATE:#x}], -1
+            call {DT_LOADER:#x}
+            cmp dword ptr [{DT_LOADED:#x}], 1
+            jne out
+            push {s_dll:#x}
+            call dword ptr [{IAT_LOADLIBRARYA:#x}]
+            test eax, eax
+            jz out
+            push {s_fn:#x}
+            push eax
+            call dword ptr [{IAT_GETPROCADDRESS:#x}]
+            test eax, eax
+            jz out
+            mov dword ptr [{RC_FN:#x}], eax
+            mov dword ptr [{RC_STATE:#x}], 1
+        out:
+            popad
+        ready:
+            cmp dword ptr [{RC_STATE:#x}], 1
+            jne done
+            pushad
+            push {int(mode)}
+            push dword ptr [{TRAFFIC_MGR + 0x128:#x}]
+            push {TRAFFIC_MGR + 0x28:#x}
+            push esi
+            call dword ptr [{RC_FN:#x}]
+            add esp, 16
+            popad
+            xorps xmm0, xmm0
+        done:
+            cmp dword ptr [esi+0x7f98], ebp
+            jmp 0x0043f21d
+        """, RC_CAVE, RC_END)
+    code = build(RC_CAVE + 0x100)
+    s_dll = RC_CAVE + ((len(code) + 3) & ~3)
+    code = build(s_dll)
+    assert s_dll + len(strs) <= RC_END, f"smartracers door + names: {s_dll + len(strs) - RC_CAVE} bytes"
+    blob = code + bytes(s_dll - RC_CAVE - len(code)) + strs
+    return [
+        (0x0043F217, bytes.fromhex("39ae987f0000"), _s2jmp(0x0043F217, RC_CAVE, 6),
+         f"smart racers ({RACER_MODE_NAMES[int(mode)]}): racers hand their controls to crdrive.dll cr_racer"),
+        (RC_CAVE, bytes(len(blob)), blob, f"smart racers door ({len(code)} bytes) + crdrive.dll / cr_racer"),
+    ]
+
+
+def set_racer_mode(m):
+    """(Re)build PATCHES['smartracers'] for a racer mode: 1 Reckless, 2 Aware."""
+    global RACER_MODE
+    if float(m) not in (1.0, 2.0):
+        raise ValueError(f"racer mode {m}: 1 (Reckless) or 2 (Aware)")
+    RACER_MODE = float(m)
+    PATCHES["smartracers"] = _smartracers(int(RACER_MODE))
+
+
+set_racer_mode(_saved("racer_mode", RACER_MODE_DEFAULT))
+
+
+# ---- racerchase: the police chase RACERS (and traffic) too (player 2026-11-22: "the police will chase other cars too
+# that plow through peds or ramming hard to the police car. We focus on racers first ... traffic after"; then "a check
+# button (Yourselves, police, traffic)"). Modal: a caught racer is OUT OF THE RACE; ALL cops in sight join; crimes as
+# the player's own; panel checkboxes "Police chase: You / Racers / Traffic" = the mask (1 you, 2 racers, 4 traffic).
+# crdrive.dll police.rs keeps the heat / chases (cr_police(op, a, b)); here the doors (all sites verified free,
+# investigations\2026-11-22-police):
+#   AI      0x0043faa1 (dispatcher, before the state is read): cr_police(2, car) - patrol cops pick up wanted cars in
+#           sight (state 4), caught cars are parked out (state 1 = no brain, handbrake)
+#   chase   0x0043faca `call 0x43cda0`: cr_police(3, cop) -> 0 = the player's chase (stock); 1 = ended (skip this
+#           frame, already back on patrol); else the TARGET: the brain runs with the player pointer [0x012d0c88] =
+#           the target and the player's wanted [0x012d044c] = its heat (PC_HEAT), then both are put back, with the
+#           wrecked-cop bonus counters [0x012d0444] / [0x012d043c] / [0x012d0420] (no money for the player)
+#   search  0x00441bb7 (nearest chasing car, the player's wanted drain + busted 0x0043f82d): a cop busy with a racer
+#           is skipped (cr_police(4, cop) == 0)
+#   ram     0x0043a851 `jne 0x43a9d6` (the collision handler's wanted rules are the player's only): a NON-player car
+#           hitting a cop ([ebx+0x9d0] 0x800, role [+0xc8c] 2) harder than [0x56854c] -> cr_police(1, car, 2);
+#           xmm0..7 kept (the handler keeps impact values in them)
+#   peds    0x00421387 / 0x0042139c `call 0x44b670` (a car and a pedestrian touch -> die): an ALIVE pedestrian
+#           ([+0x6de4] == 0) -> cr_police(1, the car, 1) first
+#   you     0x0043ccbf (the patrol brain's chase start: push 4 / mov ecx,esi / call 0x4363d0): mask without 1 = the
+#           police never start chasing the player
+#   GO      0x00423346 `call 0x440f60` (the countdown's end: every racer -> state 3; its only caller): cr_police(5)
+#           first = a new race, the last race's crimes / out cars / chases forgotten (a new racer may sit in an old
+#           racer's memory)
+# Settings (crdrive reads, DT_SETTINGS): +48 racers, +52 traffic, +56 never chase the player, +60 sight (police_see_m),
+# +72 evade (police_evade_m).
+PC_CAVE = HL_VA + 0x19200                        # .. PC_END: a free gap (freegaps.py: no patch, no named address)
+PC_END = HL_VA + 0x1A000
+# zero tail: state (0 / 1 / -1), fn, scratch x2, the target's heat. +0x158000 since 11-22 afternoon: at +0x154000 it
+# sat INSIDE the drive log (TD_TABLE +0x153600, 256 x 32 bytes, written at runtime by smart racers / traffic), which
+# overwrote the state - every door fell back to stock (player: "the police didn't respond"). tailcheck.py now
+# proves no two zero-tail users overlap.
+PC_STATE = HL_VA + 0x158000
+assert PC_STATE >= HL_VA + 0x153600 + 256 * 32, "the police block must be past the drive log"
+PC_FN = PC_STATE + 4
+PC_T = PC_STATE + 8
+PC_T2 = PC_STATE + 12
+PC_HEAT = PC_STATE + 16                          # crdrive police.rs PC_HEAT
+assert PC_HEAT + 4 <= HL_VA + HL_VSIZE
+CHASE_MASK_RANGE = (0.0, 7.0)                    # 1 you, 2 racers, 4 traffic
+CHASE_MASK_DEFAULT = 3.0                         # you + racers (traffic after the racers are proven)
+CHASE_MASK = CHASE_MASK_DEFAULT
+PLAYER_PTR = 0x012D0C88
+WANTED = 0x012D044C
+
+
+def _racerchase(mask):
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_police\0"
+    mask = int(mask)
+
+    def doors(s_dll):
+        s_fn = s_dll + len(DT_DLL_NAME) + 1
+        return f"""
+        pc_load:
+            cmp dword ptr [{PC_STATE:#x}], 0
+            jne pc_done
+            pushad
+            mov dword ptr [{PC_STATE:#x}], -1
+            call {DT_LOADER:#x}
+            cmp dword ptr [{DT_LOADED:#x}], 1
+            jne pc_out
+            push {s_dll:#x}
+            call dword ptr [{IAT_LOADLIBRARYA:#x}]
+            test eax, eax
+            jz pc_out
+            push {s_fn:#x}
+            push eax
+            call dword ptr [{IAT_GETPROCADDRESS:#x}]
+            test eax, eax
+            jz pc_out
+            mov dword ptr [{PC_FN:#x}], eax
+            mov dword ptr [{PC_STATE:#x}], 1
+        pc_out:
+            popad
+        pc_done:
+            ret
+
+        door_ai:
+            call pc_load
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne ai_go
+            pushad
+            push 0
+            push esi
+            push 2
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            popad
+        ai_go:
+            mov eax, dword ptr [esi+0x1e74]
+            jmp 0x0043faa7
+
+        door_chase:
+            call pc_load
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne ch_stock
+            pushad
+            push 0
+            push ecx
+            push 3
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            mov dword ptr [{PC_T:#x}], eax
+            popad
+            mov eax, dword ptr [{PC_T:#x}]
+            test eax, eax
+            jz ch_stock
+            cmp eax, 1
+            je ch_skip
+            push dword ptr [{PLAYER_PTR:#x}]
+            push dword ptr [{WANTED:#x}]
+            push dword ptr [0x012d0444]
+            push dword ptr [0x012d043c]
+            push dword ptr [0x012d0420]
+            mov dword ptr [{PLAYER_PTR:#x}], eax
+            mov eax, dword ptr [{PC_HEAT:#x}]
+            mov dword ptr [{WANTED:#x}], eax
+            call 0x0043cda0
+            pop dword ptr [0x012d0420]
+            pop dword ptr [0x012d043c]
+            pop dword ptr [0x012d0444]
+            pop dword ptr [{WANTED:#x}]
+            pop dword ptr [{PLAYER_PTR:#x}]
+        ch_skip:
+            ret
+        ch_stock:
+            jmp 0x0043cda0
+
+        door_search:
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne se_orig
+            pushad
+            push 0
+            push eax
+            push 4
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            mov dword ptr [{PC_T2:#x}], eax
+            popad
+            cmp dword ptr [{PC_T2:#x}], 0
+            je se_skip
+        se_orig:
+            mov ecx, dword ptr [esp+0x20]
+            mov esi, eax
+            jmp 0x00441bbd
+        se_skip:
+            jmp 0x00441bf7
+
+        door_ram:
+            cmp esi, ecx
+            je ram_player
+            test ebx, ebx
+            jz ram_ai
+            cmp dword ptr [ebx+0x9d0], 0x800
+            jne ram_ai
+            cmp dword ptr [ebx+0xc8c], 2
+            jne ram_ai
+            comiss xmm1, dword ptr [0x0056854c]
+            jbe ram_ai
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne ram_ai
+            pushad
+            sub esp, 128
+            movups xmmword ptr [esp], xmm0
+            movups xmmword ptr [esp+16], xmm1
+            movups xmmword ptr [esp+32], xmm2
+            movups xmmword ptr [esp+48], xmm3
+            movups xmmword ptr [esp+64], xmm4
+            movups xmmword ptr [esp+80], xmm5
+            movups xmmword ptr [esp+96], xmm6
+            movups xmmword ptr [esp+112], xmm7
+            push 2
+            push esi
+            push 1
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            movups xmm0, xmmword ptr [esp]
+            movups xmm1, xmmword ptr [esp+16]
+            movups xmm2, xmmword ptr [esp+32]
+            movups xmm3, xmmword ptr [esp+48]
+            movups xmm4, xmmword ptr [esp+64]
+            movups xmm5, xmmword ptr [esp+80]
+            movups xmm6, xmmword ptr [esp+96]
+            movups xmm7, xmmword ptr [esp+112]
+            add esp, 128
+            popad
+        ram_ai:
+            jmp 0x0043a9d6
+        ram_player:
+            jmp 0x0043a857
+
+        door_ped_a:
+            cmp dword ptr [ecx+0x6de4], 0
+            jne pa_go
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne pa_go
+            pushad
+            push 1
+            push edi
+            push 1
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            popad
+        pa_go:
+            jmp 0x0044b670
+
+        door_ped_b:
+            cmp dword ptr [ecx+0x6de4], 0
+            jne pb_go
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne pb_go
+            pushad
+            push 1
+            push esi
+            push 1
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            popad
+        pb_go:
+            jmp 0x0044b670
+
+        door_you:
+            cmp dword ptr [{DT_SETTINGS + 56:#x}], 1
+            je you_no
+            push 4
+            mov ecx, esi
+            call 0x004363d0
+            jmp 0x0043ccc8
+        you_no:
+            jmp 0x0043cd3a
+
+        door_go:
+            cmp dword ptr [{PC_STATE:#x}], 1
+            jne go_go
+            pushad
+            push 0
+            push 0
+            push 5
+            call dword ptr [{PC_FN:#x}]
+            add esp, 12
+            popad
+        go_go:
+            jmp 0x00440f60
+        """
+
+    # assemble once to learn the size and the doors' offsets (labels), then again with the strings placed after it
+    import keystone
+    ks = keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_32)
+
+    def offsets(src, at):
+        # each door's address: assemble the text up to its label
+        out = {}
+        for lab in ("door_ai", "door_chase", "door_search", "door_ram", "door_ped_a", "door_ped_b", "door_you", "door_go"):
+            head = src.split(lab + ":")[0]
+            enc, _ = ks.asm(head, at)
+            out[lab] = at + len(enc or [])
+        return out
+
+    code = _s2asm(doors(PC_CAVE + 0x800), PC_CAVE, PC_END)
+    s_dll = PC_CAVE + ((len(code) + 3) & ~3)
+    src = doors(s_dll)
+    code = _s2asm(src, PC_CAVE, PC_END)
+    assert s_dll + len(strs) <= PC_END, f"racerchase doors + names: {s_dll + len(strs) - PC_CAVE} bytes"
+    at = offsets(src, PC_CAVE)
+    blob = code + bytes(s_dll - PC_CAVE - len(code)) + strs
+
+    def call_to(site, target):
+        return b"\xe8" + struct.pack("<i", target - (site + 5))
+
+    sight = float(POLICE_SEE)
+    evade = float(EVADE)
+    return [
+        (PC_CAVE, bytes(len(blob)), blob, f"police chase racers: the doors ({len(code)} bytes) + crdrive.dll / cr_police"),
+        (0x0043FAA1, bytes.fromhex("8b86741e0000"), _s2jmp(0x0043FAA1, at["door_ai"], 6),
+         "police chase racers: every AI car asks crdrive first (patrol cops pick up wanted cars, caught ones stay out)"),
+        (0x0043FACA, bytes.fromhex("e8d1d2ffff"), call_to(0x0043FACA, at["door_chase"]),
+         "police chase racers: the chase brain chases a racer as if it were the player (put back after)"),
+        (0x00441BB7, bytes.fromhex("8b4c24208bf0"), _s2jmp(0x00441BB7, at["door_search"], 6),
+         "police chase racers: a cop busy with a racer never busts / holds the player's wanted"),
+        (0x0043A851, bytes.fromhex("0f857f010000"), _s2jmp(0x0043A851, at["door_ram"], 6),
+         "police chase racers: a racer ramming a cop hard is blamed"),
+        (0x00421387, bytes.fromhex("e8e4a20200"), call_to(0x00421387, at["door_ped_a"]),
+         "police chase racers: the car that kills a pedestrian is blamed (1)"),
+        (0x0042139C, bytes.fromhex("e8cfa20200"), call_to(0x0042139C, at["door_ped_b"]),
+         "police chase racers: the car that kills a pedestrian is blamed (2)"),
+        (0x0043CCBF, bytes.fromhex("6a048bcee80897ffff"), _s2jmp(0x0043CCBF, at["door_you"], 9),
+         "police chase: the 'You' box (off = the police never start chasing the player)"),
+        (0x00423346, bytes.fromhex("e815dc0100"), call_to(0x00423346, at["door_go"]),
+         "police chase racers: a race's GO forgets the last race's crimes"),
+        (DT_SETTINGS + 48, bytes(4), struct.pack("<I", 1 if mask & 2 else 0), "police chase: racers"),
+        (DT_SETTINGS + 52, bytes(4), struct.pack("<I", 1 if mask & 4 else 0), "police chase: traffic"),
+        (DT_SETTINGS + 56, bytes(4), struct.pack("<I", 0 if mask & 1 else 1), "police chase: never the player"),
+        (DT_SETTINGS + 60, bytes(4), struct.pack("<f", sight), f"police chase: sight {sight:g} m (policeeyes)"),
+        (DT_SETTINGS + 72, bytes(4), struct.pack("<f", evade), f"police chase: evade {evade:g} m (evade)"),
+    ]
+
+
+def set_chase_mask(m):
+    """(Re)build PATCHES['racerchase'] for a mask: 1 you, 2 racers, 4 traffic."""
+    global CHASE_MASK
+    v = float(m)
+    if v != int(v) or not 0 <= v <= 7:
+        raise ValueError(f"police chase mask {m}: 0..7 (1 you, 2 racers, 4 traffic)")
+    CHASE_MASK = v
+    PATCHES["racerchase"] = _racerchase(int(v))
+
+
+set_chase_mask(_saved("chase_mask", CHASE_MASK_DEFAULT))
+
+
+# ---- fastrays: a ray visits only the objects near it (player 2026-11-15, modal: "Faster raycast"; replaces rayfast).
+# The one ray entry castRay 0x00538400 (wheels + our AI rays) calls Bullet's btCollisionWorld::rayTest 0x0051e8f0 at
+# 0x00538489; that loops over EVERY collision object (785..1144 live) - 24.9% of the main thread EXCLUSIVE even with
+# `rayfast` caching the boxes (cpuprofile_20261114_222949). The door calls crdrive.dll cr_raytest(world, from, to,
+# result, mask, step, mode, stats) instead (raygrid.rs + lib.rs): quiet objects (static flag +0xac bit 0, or asleep
+# +0xb8 == 2) in a 16 m grid rebuilt once per physics step or when the list changes; a ray's candidates + every live
+# object, in LIST ORDER, go to the ORIGINAL rayTest on a fake world (+8 count, +0x10 array). Same code, same order, fewer
+# objects -> the same answer (the closest hit; ties to the first in list order). The step counter: the world's vtable
+# slot internalSingleStepSimulation 0x005812b8 -> `inc [FR_GEN]; jmp 0x0053fb40` (its only caller is that slot).
+# Mode 2 = CHECK: the original answers every ray, the fast path runs on a copy, differences + both costs are counted in
+# FR_STATS (re-tools/fastrays_watch.py reads them, read-only). Mode 1 = On. Off = the extra off: no door at all.
+# rayfast (2026-10-04) indexes its cache by an object's slot in the REAL list, so the two would fight: SUPERSEDES.
+# 2026-11-16: the door also passes castRay's own caller - [esp+0x70] at the door (castRay's prologue: 3 pushes, sub
+# 0x4c, push edi, 4 args, the call = 0x70) - so WHEEL rays (btRaycastVehicle::rayCast returns to 0x00538afa; they run
+# only inside a step, after integrate) can take the live objects (cars) from a grid too.
+FR_CAVE = RC_CAVE + 0xB0                         # .. RC_END: after the smartracers door (161 bytes)
+assert len(_smartracers(2)[1][2]) <= 0xB0 and len(_smartracers(1)[1][2]) <= 0xB0
+FR_STATE = RC_FN + 4                             # zero tail: dword state (0 / 1 / -1), fn, step counter, pad
+FR_FN = FR_STATE + 4
+FR_GEN = FR_STATE + 8
+FR_STATS = FR_STATE + 0x10                       # 32 dwords (crdrive lib.rs FRS_*)
+assert FR_STATS + 128 <= HL_VA + HL_VSIZE
+# the DRIVE LOG table (crdrive lib.rs td_write; re-tools/drivelog.py reads it): every smart traffic car / racer
+# writes its current decision here, 32 bytes per slot of crdrive's 256 (2026-11-16, the player's idea)
+TD_TABLE = HL_VA + 0x153600
+TD_SLOTS, TD_ENTRY = 256, 32
+assert TD_TABLE >= FR_STATS + 128 and TD_TABLE + TD_SLOTS * TD_ENTRY <= HL_VA + HL_VSIZE
+FR_CALL_SITE = 0x00538489                        # castRay: call 0x0051e8f0
+FR_STEP_SLOT = 0x005812B8                        # btDiscreteDynamicsWorld vtable 0x0058125c + 0x5c
+FR_MODE_RANGE = (1.0, 2.0)                       # 1 On, 2 Check (Off = the extra off)
+FR_MODE_DEFAULT = 2.0                            # first in CHECK: prove it in the player's own city
+FR_MODE = FR_MODE_DEFAULT
+FR_MODE_NAMES = {1: "On", 2: "Check"}
+
+
+def _fastrays(mode):
+    strs = DT_DLL_NAME.encode() + b"\0" + b"cr_raytest\0"
+
+    def door(at):
+        return _s2asm(f"""
+            cmp dword ptr [{FR_STATE:#x}], 0
+            jne ready
+            pushad
+            mov dword ptr [{FR_STATE:#x}], -1
+            call {DT_LOADER:#x}
+            cmp dword ptr [{DT_LOADED:#x}], 1
+            jne out
+            push {at[1]:#x}
+            call dword ptr [{IAT_LOADLIBRARYA:#x}]
+            test eax, eax
+            jz out
+            push {at[2]:#x}
+            push eax
+            call dword ptr [{IAT_GETPROCADDRESS:#x}]
+            test eax, eax
+            jz out
+            mov dword ptr [{FR_FN:#x}], eax
+            mov dword ptr [{FR_STATE:#x}], 1
+        out:
+            popad
+        ready:
+            cmp dword ptr [{FR_STATE:#x}], 1
+            jne orig
+            push dword ptr [esp+0x70]
+            push {FR_STATS:#x}
+            push {int(mode)}
+            push dword ptr [{FR_GEN:#x}]
+            push dword ptr [esp+0x20]
+            push dword ptr [esp+0x20]
+            push dword ptr [esp+0x20]
+            push dword ptr [esp+0x20]
+            push ecx
+            call dword ptr [{FR_FN:#x}]
+            add esp, 36
+            ret 0x10
+        orig:
+            jmp 0x0051e8f0
+        """, FR_CAVE, RC_END)
+
+    # two passes: the door's length decides where the step counter and the names go
+    code = door((0, RC_CAVE, RC_CAVE))
+    step_at = FR_CAVE + ((len(code) + 3) & ~3)
+    step = _s2asm(f"""
+            inc dword ptr [{FR_GEN:#x}]
+            jmp 0x0053fb40
+        """, step_at, RC_END)
+    s_dll = step_at + ((len(step) + 3) & ~3)
+    s_fn = s_dll + len(DT_DLL_NAME) + 1
+    code = door((0, s_dll, s_fn))
+    assert FR_CAVE + len(code) <= step_at
+    assert s_dll + len(strs) <= RC_END, f"fastrays door + names: {s_dll + len(strs) - FR_CAVE} bytes"
+    blob = code + bytes(step_at - FR_CAVE - len(code)) + step + bytes(s_dll - step_at - len(step)) + strs
+    call_orig = b"\xe8" + struct.pack("<i", 0x0051E8F0 - (FR_CALL_SITE + 5))
+    call_new = b"\xe8" + struct.pack("<i", FR_CAVE - (FR_CALL_SITE + 5))
+    return [
+        (FR_CALL_SITE, call_orig, call_new,
+         f"fast rays ({FR_MODE_NAMES[int(mode)]}): castRay asks crdrive.dll cr_raytest instead of rayTest's every-object loop"),
+        (FR_STEP_SLOT, struct.pack("<I", 0x0053FB40), struct.pack("<I", step_at),
+         "fast rays: the physics step counts itself (internalSingleStepSimulation slot)"),
+        (FR_CAVE, bytes(len(blob)), blob, f"fast rays door ({len(code)} + {len(step)} bytes) + crdrive.dll / cr_raytest"),
+    ]
+
+
+def set_fastrays_mode(m):
+    """(Re)build PATCHES['fastrays'] for a mode: 1 On, 2 Check."""
+    global FR_MODE
+    if float(m) not in (1.0, 2.0):
+        raise ValueError(f"fast rays mode {m}: 1 (On) or 2 (Check)")
+    FR_MODE = float(m)
+    PATCHES["fastrays"] = _fastrays(int(FR_MODE))
+
+
+set_fastrays_mode(_saved("fastrays_mode", FR_MODE_DEFAULT))
+
+
+set_birdcam(_saved("bird_height_m", BIRD_H_DEFAULT), _saved("bird_tilt_deg", BIRD_TILT_DEFAULT))
+
+# ---- mapicons: the two minimap icons nothing ever cut out of Icons.dds (player 2026-11-06: "bring it to life", options
+# modal "both, steady"): the person with an arm out, cell (64,0), and the house, cell (96,0). They fit the passenger
+# job, the only part of the minimap with no icon: a pedestrian on ACTION_WAITCAR ([human+0xda4] == 5) hails, and the
+# destination was only a blinking green circle (0x00468b5e). The HUD 0x00467eb0 has ebx = hud, so a sprite is the gears
+# record (+0xa114: texture Icons.dds, size) copied with other coordinates, drawn by 0x0045c7d0 at +-8 like the shops.
+#   0x00468b25 house instead of the circle, at the stock point (edge-clamped at 240 m); no blink test
+#   0x0046897a no passenger aboard -> the live pedestrian list (0x0255d1f0, count +0x100, waiters +0x108), never a
+#              stored pointer: [0x026102a4] can outlive its pedestrian
+MI_CAVE = HL_VA + 0x1CB00                        # .. +0x1CD00
+MI_DATA = HL_VA + 0x1CD00                        # floats: person u0 u1, house u0 u1, row v0 v1
+MI_SPR = HL_VA + 0x1CD40                         # .. +0x1CDC0 the working sprite record
+MI_HOUSE_COL, MI_PERSON_COL = 0xFF00FF00, 0xFFFFFF00   # green like the old dot, yellow
+
+
+def _mapicons():
+    cave = _s2asm(f"""
+    mi_icon:
+        push esi
+        push edi
+        push ecx
+        lea esi, [ebx+0xa114]
+        mov edi, {MI_SPR:#x}
+        mov ecx, 0x20
+        rep movs dword ptr es:[edi], dword ptr [esi]
+        mov eax, dword ptr [edx]
+        mov dword ptr [{MI_SPR + 0x14:#x}], eax
+        mov dword ptr [{MI_SPR + 0x30:#x}], eax
+        mov eax, dword ptr [edx+4]
+        mov dword ptr [{MI_SPR + 0x4C:#x}], eax
+        mov dword ptr [{MI_SPR + 0x68:#x}], eax
+        mov eax, dword ptr [{MI_DATA + 0x10:#x}]
+        mov dword ptr [{MI_SPR + 0x18:#x}], eax
+        mov dword ptr [{MI_SPR + 0x50:#x}], eax
+        mov eax, dword ptr [{MI_DATA + 0x14:#x}]
+        mov dword ptr [{MI_SPR + 0x34:#x}], eax
+        mov dword ptr [{MI_SPR + 0x6C:#x}], eax
+        pop ecx
+        push ecx
+        push ecx
+        push ecx
+        push ecx
+        sub esp, 0x10
+        movss xmm2, dword ptr [0x00568f3c]
+        movaps xmm3, xmm1
+        addss xmm3, xmm2
+        movss dword ptr [esp+0xc], xmm3
+        movaps xmm3, xmm0
+        addss xmm3, xmm2
+        movss dword ptr [esp+8], xmm3
+        subss xmm1, xmm2
+        movss dword ptr [esp+4], xmm1
+        subss xmm0, xmm2
+        movss dword ptr [esp], xmm0
+        mov ecx, {MI_SPR:#x}
+        call 0x0045c7d0
+        pop edi
+        pop esi
+        ret
+    mi_hs:
+        movss xmm0, dword ptr [esp+0x40]
+        movss xmm1, dword ptr [esp+0x44]
+        mov ecx, {MI_HOUSE_COL:#x}
+        mov edx, {MI_DATA + 8:#x}
+        call mi_icon
+        jmp 0x00468b66
+    mi_pp:
+        cmp dword ptr [0x0255d2f8], 0
+        je mi_done
+        mov edx, dword ptr [0x012d0c88]
+        test edx, edx
+        jz mi_done
+        push edi
+        xor edi, edi
+        jmp mi_tst
+    mi_each:
+        mov eax, dword ptr [0x0255d1f0+edi*4]
+        test eax, eax
+        jz mi_next
+        cmp dword ptr [eax+0xda4], 5
+        jne mi_next
+        mov edx, dword ptr [0x012d0c88]
+        movss xmm0, dword ptr [eax+0xa18]
+        subss xmm0, dword ptr [edx+0x1e84]
+        movss xmm1, dword ptr [eax+0xa20]
+        subss xmm1, dword ptr [edx+0x1e8c]
+        movaps xmm2, xmm0
+        mulss xmm2, xmm2
+        movaps xmm3, xmm1
+        mulss xmm3, xmm3
+        addss xmm2, xmm3
+        sqrtss xmm2, xmm2
+        comiss xmm2, dword ptr [0x0056ad7c]
+        jbe mi_nr
+        movss xmm3, dword ptr [0x0056ad7c]
+        divss xmm3, xmm2
+        mulss xmm0, xmm3
+        mulss xmm1, xmm3
+    mi_nr:
+        movss xmm2, dword ptr [0x00568d80]
+        mulss xmm0, xmm2
+        mulss xmm0, dword ptr [0x00569a2c]
+        addss xmm0, dword ptr [0x00569830]
+        mulss xmm1, dword ptr [0x0056831c]
+        mulss xmm1, xmm2
+        mulss xmm1, dword ptr [0x0056c01c]
+        addss xmm1, dword ptr [0x0056ad48]
+        subss xmm1, dword ptr [0x0056c03c]
+        mov ecx, {MI_PERSON_COL:#x}
+        mov edx, {MI_DATA:#x}
+        call mi_icon
+    mi_next:
+        inc edi
+    mi_tst:
+        cmp edi, dword ptr [0x0255d2f0]
+        jb mi_each
+        pop edi
+    mi_done:
+        jmp 0x00468b66
+    """, MI_CAVE, MI_DATA)
+    return cave
+
+
+_mi = _mapicons()
+MI_HOUSE = MI_CAVE + _mi.index(bytes.fromhex("f30f10442440"))    # movss xmm0, [esp+0x40]
+MI_PEOPLE = MI_CAVE + _mi.index(bytes.fromhex("833df8d255020"[:12]))  # cmp [0x0255d2f8], 0
+_mi_uv = struct.pack("<6f", 0.50390625, 0.74609375, 0.75390625, 0.99609375, 0.00390625, 0.24609375)
+PATCHES["mapicons"] = [
+    (0x00468B25, bytes.fromhex("81fac80000007639"), _s2jmp(0x00468B25, MI_HOUSE, 8),
+     "minimap: the house icon instead of the passenger's blinking circle"),
+    (0x0046897A, bytes.fromhex("0f84e6010000"), b"\x0f\x84" + struct.pack("<i", MI_PEOPLE - 0x00468980),
+     "minimap: a person icon on each pedestrian hailing a ride"),
+    (MI_CAVE, bytes(len(_mi)), _mi, f"minimap icons cave ({len(_mi)} bytes)"),
+    (MI_DATA, bytes(len(_mi_uv)), _mi_uv, "Icons.dds cells: person, house"),
+]
+
 
 # ---- quietexit: quitting the game opens nothing (player 2026-11-01: "not opening the game's root folder") -----
 # On exit the game calls ShellExecuteA(0, "open", "http://www.gametop.com/stats/cityracing.html/", 0, 0, 3)
@@ -5534,7 +9625,7 @@ PATCHES["laa"] = [
 EXTRAS = ("view", "overlay", "racers", "shadows", "nodamage", "panini", "fixedstep", "engineloop",
           "awdfix", "gravity", "revboost", "policeeyes", "evade", "morepolice", "wantedhits", "smartpolice", "policefix", "rayfast", "milkyway", "boardkeep", "racereset", "adaptive", "laa",
           "nightlock", "darknight", "headlights", "hlcars", "manual", "manpower", "drivetrain", "aigears",
-          "realcar", "carsounds", "keeplivery", "hudfix", "rpmdial", "racergod", "policedmg", "markskeep", "camfix", "quietexit", "newaudio")
+          "realcar", "carsounds", "keeplivery", "hudfix", "rpmdial", "racergod", "policedmg", "markskeep", "camfix", "quietexit", "newaudio", "blinkers", "revlights", "airwheels", "bridgemarks", "shiftbar", "tyresmoke", "surfaces", "birdcam", "mapicons", "hudkey", "linger", "trafspread", "carlimit", "boardbridge", "kerbs", "smarttraffic", "smartracers", "hairpins", "racerchase", "fastrays", "waterlevel", "water", "hydrolock", "echoes", "sirens", "keeplinks", "tallland", "linkpath", "objup", "natureobj", "plantseed", "recorder", "rechud")
 
 # Every level carries astarfix: it changes nothing in the stock game (300/300 identical
 # routes in racesim) and is what stops U-turn-heavy levels overflowing.
@@ -5584,10 +9675,10 @@ REQUIRES = {"nostep": ["wander"], "leap": ["slack", "astarfix"],
             "headlights": ["modsect", "hlsect"], "hlcars": ["headlights"], "manual": ["modsect"],
             "manpower": ["manual"], "drivetrain": ["modsect"], "aigears": ["drivetrain"], "realcar": ["drivetrain"],
             "carsounds": ["modsect"], "keeplivery": ["modsect"], "hudfix": ["drivetrain"],
-            "rpmdial": ["hudfix"], "racergod": ["crashhook"], "policedmg": ["crashhook"], "markskeep": ["modsect", "tmsect"], "tmsect": ["hlsect"], "camfix": ["hlsect"],
+            "rpmdial": ["hudfix"], "racergod": ["crashhook"], "policedmg": ["crashhook"], "markskeep": ["modsect", "tmsect"], "tmsect": ["hlsect"], "camfix": ["hlsect"], "surfaces": ["hlsect"], "blinkers": ["drivetrain", "hlsect"], "revlights": ["blinkers"], "airwheels": ["drivetrain", "hlsect"], "bridgemarks": ["hlsect"], "shiftbar": ["hudfix"], "tyresmoke": ["hlsect", "linger"], "linger": ["hlsect"], "trafspread": ["hlsect", "view"], "carlimit": ["hlsect", "racerfree"], "boardbridge": ["hlsect"], "kerbs": ["hlsect"], "smarttraffic": ["drivetrain", "hlsect"], "smartracers": ["drivetrain", "hlsect"], "hairpins": ["drivetrain", "hlsect"], "racerchase": ["drivetrain", "hlsect"], "fastrays": ["drivetrain", "hlsect"], "water": ["drivetrain", "hlsect"], "hydrolock": ["water"], "sirens": ["echoes", "drivetrain", "hlsect"], "echoes": ["engineloop", "drivetrain", "hlsect"], "keeplinks": ["hlsect"], "tallland": ["hlsect"], "linkpath": ["keeplinks", "hlsect"], "objup": ["hlsect"], "natureobj": ["hlsect"], "plantseed": ["hlsect"], "recorder": ["drivetrain"], "rechud": ["recorder", "overlay", "hlsect"], "birdcam": ["hlsect"], "mapicons": ["hlsect"], "overlay": ["hlsect"], "hudkey": ["hlsect"],
             "crashhook": ["modsect"]}
 # a newer extra that does the same job as older ones: ticking it switches them off
-SUPERSEDES = {"drivetrain": ["manual", "manpower"]}
+SUPERSEDES = {"drivetrain": ["manual", "manpower"], "fastrays": ["rayfast"]}
 # Extras that carry a number (`extras on fixedstep 60`, `extras on gravity 1.62`, the panel's sliders):
 # name -> (state-file key, setter (raises ValueError), current value, unit, (lo, hi), default)
 VALUED = {
@@ -5595,6 +9686,7 @@ VALUED = {
                   FIXED_HZ_DEFAULT),
     "gravity": ("gravity_ms2", lambda v: set_gravity(v), lambda: GRAVITY, "m/s2", GRAVITY_RANGE,
                 GRAVITY_DEFAULT),
+    "waterlevel": ("water_level_m", lambda v: set_water(v), lambda: WATER_LEVEL, "m", WATER_RANGE, WATER_STOCK),
     "policeeyes": ("police_see_m", lambda v: set_police_see(v), lambda: POLICE_SEE, "m", POLICE_SEE_RANGE,
                    POLICE_SEE_DEFAULT),
     "evade": ("police_evade_m", lambda v: set_evade(v), lambda: EVADE, "m", EVADE_RANGE, EVADE_DEFAULT),
@@ -5602,10 +9694,42 @@ VALUED = {
                  MW_BRIGHT_DEFAULT),
     "morepolice": ("police_max", lambda v: set_police_max(v), lambda: POLICE_MAX, "cars", POLICE_MAX_RANGE,
                    POLICE_MAX_DEFAULT),
+    "echoes": ("echo_strength_pct", lambda v: set_echoes(v), lambda: ECHO_PCT, "%", ECHO_RANGE, ECHO_DEFAULT),
     "policedmg": ("police_dmg_x", lambda v: set_police_dmg(v), lambda: POLICE_DMG, "x", POLICE_DMG_RANGE,
                   POLICE_DMG_DEFAULT),
     "markskeep": ("marks_keep_min", lambda v: set_marks_keep(v), lambda: MARKS_KEEP, "min", MARKS_KEEP_RANGE,
                   MARKS_KEEP_DEFAULT),
+    "blinkers": ("blink_idle", lambda v: set_blinkers(idle=v), lambda: BLINK_IDLE, "x", BLINK_IDLE_RANGE,
+                 BLINK_IDLE_DEFAULT),
+    "birdcam": ("bird_height_m", lambda v: set_birdcam(height=v), lambda: BIRD_H, "m", BIRD_H_RANGE, BIRD_H_DEFAULT),
+    "birdtilt": ("bird_tilt_deg", lambda v: set_birdcam(tilt=v), lambda: BIRD_TILT, "deg", BIRD_TILT_RANGE,
+                 BIRD_TILT_DEFAULT),
+    # not extras of their own: the signals' flash brightness (row under blinkers on the panel) and the two pool
+    # sizes of markskeep / tmsect (rows under markskeep)
+    "blinkflash": ("blink_flash", lambda v: set_blinkers(flash=v), lambda: BLINK_FLASH, "x", BLINK_FLASH_RANGE,
+                   BLINK_FLASH_DEFAULT),
+    "blinksize": ("blink_size", lambda v: set_blinkers(size=v), lambda: BLINK_SIZE, "x", BLINK_SIZE_RANGE,
+                  BLINK_SIZE_DEFAULT),
+    "trafspawn": ("traffic_spawn_m", lambda v: set_traffic(spawn=v), lambda: TRAFFIC_SPAWN, "m", SPAWN_RANGE, 140.0),
+    "trafdespawn": ("traffic_despawn_m", lambda v: set_traffic(despawn=v), lambda: TRAFFIC_DESPAWN, "m", DESPAWN_RANGE, 160.0),
+    "trafrender": ("traffic_render_m", lambda v: set_traffic(render=v), lambda: TRAFFIC_RENDER, "m", RENDER_RANGE, 150.0),
+    "trafcars": ("traffic_cars", lambda v: set_traffic(cars=v), lambda: TRAFFIC_CARS, "cars", TRAFFIC_CARS_RANGE, 60),
+    # the 4 distance sliders (2026-11-28): rows under `view` on the panel
+    "viewdist": ("view_distance_m", lambda v: set_view_distance(v), lambda: VIEW_DISTANCE, "m", VIEW_RANGE, 1600.0),
+    "physstatic": ("phys_static_m", lambda v: set_phys(static=v), lambda: STATIC_PHYS, "m", PHYS_RANGE, 250.0),
+    "physcars": ("phys_cars_m", lambda v: set_phys(cars=v), lambda: CAR_PHYS, "m", PHYS_RANGE, 250.0),
+    "physlamps": ("phys_lamps_m", lambda v: set_phys(lamps=v), lambda: LAMP_PHYS, "m", PHYS_RANGE, 160.0),
+    "carlimit": ("car_limit", lambda v: set_carlimit(v), lambda: CL_N, "cars", CL_N_RANGE, CL_N_DEFAULT),
+    "smartracers": ("racer_mode", lambda v: set_racer_mode(v), lambda: RACER_MODE, "mode", RACER_MODE_RANGE,
+                    RACER_MODE_DEFAULT),
+    "racerchase": ("chase_mask", lambda v: set_chase_mask(v), lambda: CHASE_MASK, "mask", CHASE_MASK_RANGE,
+                   CHASE_MASK_DEFAULT),
+    "fastrays": ("fastrays_mode", lambda v: set_fastrays_mode(v), lambda: FR_MODE, "mode", FR_MODE_RANGE,
+                 FR_MODE_DEFAULT),
+    "boardbridge": ("board_bridge_m", lambda v: set_boardbridge(v), lambda: BB_MARGIN, "m", BB_MARGIN_RANGE,
+                    BB_MARGIN_DEFAULT),
+    "tmpool": ("tm_pool", lambda v: set_pools(tm=v), lambda: TM_N, "strips", TM_POOL_RANGE, TM_POOL_DEFAULT),
+    "blpool": ("bl_pool", lambda v: set_pools(bl=v), lambda: BL_N, "splats", BL_POOL_RANGE, BL_POOL_DEFAULT),
     "boardkeep": ("board_keep_m", lambda v: set_board_keep(v), lambda: BOARD_KEEP, "m", BOARD_KEEP_RANGE,
                   BOARD_KEEP_DEFAULT),
     "racereset": ("race_reset_m", lambda v: set_race_reset(v), lambda: RACE_RESET, "m", RACE_RESET_RANGE,
@@ -5650,10 +9774,15 @@ REQUIRES_WHY = {
     "fixedstep": "adaptive reads the physics rate (its floor) from fixedstep's 1/Hz constant",
     "hlsect": "its effect text and 1 MB beam texture live in a 6th exe section (.crhl)",
     "headlights": "it limits how many cars the headlights extra lights",
+    "drivetrain": "it runs in crdrive.dll, which the drivetrain extra loads",
+    "blinkers": "the reverse lamps are drawn by the turn signals' lamp code",
+    "keeplinks": "the pathfinder follows the AI links the game keeps from the map (without it the game rebuilds them touching-only)",
 }
 # Applied before everything else, in this order: hlsect edits the header fields modsect wrote,
 # and hlcars edits a dword the headlights data block wrote (see `state` for how that reads back).
 ORDER_FIRST = ("modsect", "hlsect", "tmsect", "headlights", "manual", "drivetrain", "crashhook")
+# stacked ON TOP of racerfree / morepolice (same-length jumps re-aimed), so after everything else
+ORDER_LAST = ("carlimit", "clpolice", "clheadlights")
 # Anything that produces U-turns or long walks triggers the A* stale-count bug, so it
 # must bring astarfix. `cap` is no longer auto-added: with the fix, a route never grows
 # past its walk (worst ratio 0.97 over 1,200 uncapped level-3 courses), and the game's
@@ -5880,6 +10009,19 @@ def derive_race():
     return race
 
 
+def ordered(names):
+    """apply()'s patch order and its automatic companions - ONE place, used by apply() and the emulator harnesses
+    (2026-11-14: hlcheck / drivesim kept their own copy without ORDER_LAST and silently aborted once carlimit
+    was saved)"""
+    names = list(dict.fromkeys(names))
+    if "carlimit" in names and "morepolice" in names and "clpolice" not in names:
+        names.append("clpolice")                 # morepolice's police count on carlimit's list
+    if "carlimit" in names and "headlights" in names and "clheadlights" not in names:
+        names.append("clheadlights")             # the headlights' car search on carlimit's list (2026-11-14)
+    return ([n for n in ORDER_FIRST if n in names] + [n for n in names if n not in ORDER_FIRST + ORDER_LAST]
+            + [n for n in ORDER_LAST if n in names])
+
+
 def apply(names, restore_first=True, extras=None, record=True, dry=False):
     """dry=True: build the result in memory only and report its sha256 (game.exe is not touched)."""
     if not dry and game_running():
@@ -5934,7 +10076,7 @@ def apply(names, restore_first=True, extras=None, record=True, dry=False):
         print("note: U-turns and long walks trigger the game's A* stale-count bug, which "
               "overflows the route buffer. Adding 'astarfix'.")
         names.insert(0, "astarfix")
-    names = [n for n in ORDER_FIRST if n in names] + [n for n in names if n not in ORDER_FIRST]
+    names = ordered(names)
     ensure_backup()
     # Always start from the pristine file so patches never stack or half-apply.
     buf = bytearray(open(BACKUP, "rb").read()) if restore_first \
@@ -6090,7 +10232,7 @@ if __name__ == "__main__":
         # The control panel (crpanel.py, player 2026-09-27: "a GUI app so I can turn on or turn off
         # every single thing ... so I never open your chat, search for values, and put it on
         # PowerShell every time"). ONE rebuild for a whole configuration, given as a JSON file:
-        #   {"extras": [...], "race": "keep" | "stock" | "chaos" | "level:N",
+        #   {"extras": [...], "race": "keep" | "stock" | "fix" | "chaos" | "level:N",
         #    "fixedstep_hz": 60, "panini": {"fov": 160, "vfov": 100, "scale": 2.0, "chase": 0.84},
         #    "dry_run": false}
         # The settings are checked BEFORE anything is built and saved only after a verified write.
@@ -6114,6 +10256,9 @@ if __name__ == "__main__":
             for name, (key, setter, cur, unit, rng, dflt) in VALUED.items():
                 if cfg.get(key) is not None:
                     setter(float(cfg[key]))
+            if despawn_used() != TRAFFIC_DESPAWN:
+                print(f"note: traffic despawn raised to {despawn_used():g} m: it must stay {DESPAWN_MARGIN:g} m beyond the "
+                      f"spawn distance ({TRAFFIC_SPAWN:g} m), or new cars would be deleted at once")
             if cfg.get("carsounds") is not None:
                 set_carsounds(cfg["carsounds"])
             if cfg.get("panini") is not None:
@@ -6131,8 +10276,10 @@ if __name__ == "__main__":
         remember = None
         if spec == "keep":
             race = list(cur_race)
-        elif spec == "stock":
-            race = []
+        elif spec in ("stock", "fix"):
+            # "fix" (2026-11-12, the player's choice with `linkpath`): stock routes + ONLY the A* fix. A race list
+            # of just `astarfix` does not count as chaos (see `chaos`), so the remembered chaos level is kept.
+            race = ["astarfix"] if spec == "fix" else []
             if chaos_now:
                 remember = list(cur_race)
         elif spec == "chaos":
@@ -6141,7 +10288,7 @@ if __name__ == "__main__":
             race = list(LEVELS[int(spec[6:])][1])
             remember = race
         else:
-            print(f"race must be keep / stock / chaos / level:1..{max(LEVELS)}, not {spec!r}")
+            print(f"race must be keep / stock / fix / chaos / level:1..{max(LEVELS)}, not {spec!r}")
             sys.exit(2)
         import panini
         print(f"race routes: {', '.join(race) if race else 'stock (pure 2005)'}")
@@ -6156,6 +10303,7 @@ if __name__ == "__main__":
                 s[key] = cur()
             s["panini"] = panini.settings()
             s["carsounds"] = dict(CARSOUNDS)
+            s["known_extras"] = list(EXTRAS)   # the panel ticks a default-on extra this list never had (11-28)
             if remember is not None:
                 s["chaos_race"] = remember
             save_state(s)

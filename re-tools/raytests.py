@@ -1,10 +1,9 @@
 """Every function that constructs a Bullet ray-test callback (writes its vtable), plus every
 D3D9 occlusion-query creation (device vtable +0x1d8 = CreateQuery). Either is how a game
 decides whether a corona is visible."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import sys, bisect, re
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap, rtti
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 m = xmap.load(); S = m["starts"]

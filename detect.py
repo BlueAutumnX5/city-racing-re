@@ -1,9 +1,8 @@
 """Detect which payload types are XOR 0x80 obfuscated text vs raw binary."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 from collections import defaultdict
 
-ROOT = crpaths.work(r"extracted")
+ROOT = r"D:\Projects Overflow\City Racing Work\extracted"
 
 def classify(b):
     if not b:

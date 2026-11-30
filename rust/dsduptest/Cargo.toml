@@ -1,0 +1,8 @@
+[package]
+name = "dsduptest"
+version = "0.1.0"
+edition = "2021"
+description = "echoes feasibility: duplicate an engineloop-style DirectSound 3D buffer (flags 0x380b0) into an independent echo voice, silently"
+
+[profile.release]
+opt-level = 1

@@ -40,7 +40,6 @@ else in World.pak is taken from the live archive, so mesh/texture edits survive.
 World space: X = -1198 + 4*col, Z = 1198 - 4*row, so the map spans -1198..1198 on both axes.
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import struct
 import subprocess
@@ -242,7 +241,7 @@ if __name__ == "__main__":
     if cmd == "show":
         cmd_show()
     elif cmd == "render":
-        cmd_render(a[1] if len(a) > 1 else crpaths.work(r"maps"))
+        cmd_render(a[1] if len(a) > 1 else r"D:\Projects Overflow\City Racing Work\maps")
     elif cmd == "restore":
         sys.exit(install(load(assets.STOCK, ROUTE), load(assets.STOCK, DENS)))
     elif cmd == "density":

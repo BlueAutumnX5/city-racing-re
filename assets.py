@@ -22,7 +22,6 @@ texture uses ddsmip.py (Pillow, installed 2026-09-27): same format as the origin
 rebuilt, power-of-two sharper replacements allowed (texcheck.py proves it on all 69 game DDS files).
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import json
 import math
 import os
@@ -33,8 +32,9 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crpak
 
-STOCK = crpaths.STOCK_DATA
-LIVE = crpaths.LIVE_DATA
+STOCK = (r"D:\Projects Overflow\City Racing RE backups"
+         r"\2026-09-20_original-native\Data")
+LIVE = r"C:\Program Files (x86)\GameTop.com\City Racing RE\Data"
 MSH_STRIDE_A, MSH_FOOTER = 44, 40
 BACKUP_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
 
@@ -768,7 +768,7 @@ def build(outdir, install=True):
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    out = sys.argv[2] if len(sys.argv) > 2 else crpaths.ASSETS_OUT
+    out = sys.argv[2] if len(sys.argv) > 2 else r"D:\Projects Overflow\City Racing Assets"
     if cmd == "extract":
         extract(out)
     elif cmd == "build":

@@ -12,7 +12,6 @@ ends because the loose reader strips only '\n'). Lists hold up to 32 names each 
 
     newaudio.py            -> "New audio\" (the 4 files, laid out like the game's Data folder)
 """
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os
 import sys
 
@@ -20,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mp3wav  # noqa: E402
 
-SRC = crpaths.MUSIC
+SRC = r"D:\My Downloads\Music"
 OUT = os.path.join(HERE, "New audio")
 ORIG_LIST = os.path.join(HERE, "extracted", "Objects", "files", "Data", "Audio", "AmbTrks", "AmbientData.obj")
 TRACKS = [("race music.mp3", r"Data\Audio\MusTrks\TrR09.wav"),

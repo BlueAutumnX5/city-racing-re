@@ -28,15 +28,15 @@ Usage:
   exepatch.py restore                      copy pristine back, byte-identical
 """
 
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import hashlib
 import os
 import shutil
 import struct
 import sys
 
-STOCK_EXE = crpaths.STOCK_EXE
-LIVE_EXE = crpaths.GAME_EXE
+STOCK_EXE = (r"D:\Projects Overflow\City Racing RE backups"
+             r"\2026-09-20_original-native\game.exe")
+LIVE_EXE = r"C:\Program Files (x86)\GameTop.com\City Racing RE\game.exe"
 
 ASPECT_OFF = 0x00167FF0
 ASPECT_STOCK = struct.pack("<f", 4.0 / 3.0)          # ab aa aa 3f

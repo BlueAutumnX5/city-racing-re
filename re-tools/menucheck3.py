@@ -1,9 +1,8 @@
 """Disassemble, from exact instruction boundaries (xmap insns), every site that uses the
 Distance cap or writes the Distance global."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import struct, sys, bisect
-sys.path.insert(0, crpaths.WORK)
-sys.path.insert(0, crpaths.RETOOLS)
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work")
+sys.path.insert(0, r"D:\Projects Overflow\City Racing Work\re-tools")
 import racemod, xmap
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 

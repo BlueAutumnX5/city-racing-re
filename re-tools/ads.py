@@ -1,7 +1,6 @@
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import os, glob, shutil, subprocess
-SRC = crpaths.work(r"extracted\Textures\files\Data")
-OUT = crpaths.work(r"ads")
+SRC = r"D:\Projects Overflow\City Racing Work\extracted\Textures\files\Data"
+OUT = r"D:\Projects Overflow\City Racing Work\ads"
 FF = r"C:\Program Files\Metadata++\ffmpeg.exe"
 os.makedirs(OUT, exist_ok=True)
 files = glob.glob(SRC + r"\Interface\InfoScreen\**\*.*", recursive=True) + glob.glob(SRC + r"\Static\InfoScreen\**\*.*", recursive=True)

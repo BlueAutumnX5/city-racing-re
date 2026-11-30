@@ -1,7 +1,6 @@
 """Screenshot the control panel's three tabs in dark mode, then light again (no Apply, prefs untouched)."""
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 import ast, ctypes, ctypes.wintypes as wt, os, struct, sys, time, zlib
-WORK = crpaths.WORK
+WORK = r"D:\Projects Overflow\City Racing Work"
 OUT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, WORK)
 import crpanel

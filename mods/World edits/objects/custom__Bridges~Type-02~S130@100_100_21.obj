@@ -1,0 +1,21 @@
+///////////////////////////////////////////////////////////
+// Description object.                                   //
+///////////////////////////////////////////////////////////
+Object Class:                   GCLASS_STATIC
+Object Type:                    GTYPE_BRIDGE
+//-------------------------------------------------------//
+Mesh File Name:                 Data/Static/Custom/Bridges~Type-02~S130@100_100_21.msh
+Main Texture:                   Data/Static/Bridges/Type-02/Main01.bmp
+//-------------------------------------------------------//
+Effect Type:                    GEFFECT_LIGHTMAPS
+Effect Textures Num:            1
+Effect Texture:                 Data/Misc/LightMap.bmp
+Effect Color:                   000,000,000
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_LIGHTS
+Effect Size:                    1.5
+Effect Color:                   000,000,000
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Effect Type:                    GEFFECT_SHADOW
+>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+//-------------------------------------------------------//

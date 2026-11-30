@@ -1,6 +1,5 @@
 """One-off edit (2026-10-04): rayfast extra - the wheel-ray bottleneck found by the player's 5 CPU profiles."""
-import crpaths
-p = crpaths.work(r"racemod.py")
+p = r"D:\Projects Overflow\City Racing Work\racemod.py"
 raw = open(p, "rb").read()
 t = raw.decode("utf-8").replace("\r\n", "\n")
 

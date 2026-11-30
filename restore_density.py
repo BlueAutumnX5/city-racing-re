@@ -1,7 +1,6 @@
 r"""restore_density.py - put ONLY the traffic density map back to factory, keep everything else.
 
 `trafficmod.py restore` and every `trafficmod.py density ...` rebuild BOTH navigation files
-import crpaths  # noqa: E402  (machine paths: crpaths.py / local.ini)
 from factory, which would also wipe the lighthouse-island / south-spur road activation
 (activate.py, 2026-09-22) that lives in GlobalRoute.dat. This swaps in the factory
 TrafficDensityMap.dat and takes every other World.pak entry from the LIVE archive.
@@ -19,7 +18,7 @@ import assets
 import crpak
 import trafficmod as tm
 
-BACKUPS = crpaths.BACKUPS
+BACKUPS = r"D:\Projects Overflow\City Racing RE backups"
 
 
 def entries(d):

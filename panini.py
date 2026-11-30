@@ -35,6 +35,31 @@ PANINI_VFOV = 100.0     # degrees, VERTICAL at the centre of a 16:9 screen (2026
                         # after the table: d=1 gave 86.7; 100 = sharper centre, sides ~1.5x wide).
                         # With the horizontal fixed, the Panini strength d sets the height, so d is
                         # DERIVED from this (0.544 at 160/100). None = standard Panini (d = 1).
+PANINI_SQUEEZE = "hard"  # 2026-11-14 afternoon (player: "that Panini fix makes my car sad now"; modal "F: straight
+                        # everywhere"): HUGIN'S HARD SQUEEZE f = (d + cos az) / ((d + 1) cos az) = 1 / (S cos az): the output
+                        # height is the flat render's own Y/Z, so EVERY horizontal line is straight (verticals too:
+                        # x is still Panini). Measured on the player's screenshot, the car's light bar ~50 deg below
+                        # the eye line: t 0 bowed 19 px up, t 0.5 sagged 14 px (the "sad" car), hard = straight. Shapes
+                        # on the eye line (width / height, eye_line_wide): plain 1.19x at 40 deg .. 2.67x at the 80 deg
+                        # edge, t 0.5 1.09x .. 1.45x, hard 1.13x .. 1.45x - nearly the morning's roundness (the modal
+                        # wrongly said "taller"; corrected to the player). In the shader the vertical source
+                        # coordinate is scaled by ONE constant, F(0) = Xe / tanE (c0.w). Numbers 0..1 still work:
+PANINI_EDGE_FROM = 30.0  # 2026-11-14 evening (player: "make the buildings on the edges not tall, but not making the middle
+PANINI_EDGE_BLEND = 1.0  # squished"; modal "Blend 1.0"): with the hard squeeze the far edge column shows only +-17 deg of
+                        # height (a building there fills the screen). From the column PANINI_EDGE_FROM deg to the side out
+                        # to the edge, the vertical factor fades (smoothstep in the output column) from the hard F(0) to
+                        # plain Panini's F(cx), at strength PANINI_EDGE_BLEND at the edge: the edge shows +-29 deg (plain's),
+                        # the middle is untouched (the car's lines stay straight). Only with the hard squeeze.
+# (the earlier numeric squeeze t, kept for reference:)
+#                       General Panini (Sharpless & Postle 2010) vertical squeeze t, 0..1 (2026-11-14, player modal
+                        # "Squeeze 0.5: halfway", chosen on the corrected 160/120 picture; first pick 1 was on a wrong
+                        # d 0.544 picture): plain Panini keeps the cylinder's height S tan(el), and with
+                        # d < 1 the sides come out WIDER than tall (the player's "far sides ~1.5x wide"). The height is
+                        # scaled by 1 - t + t k, k = (d cos az + 1) / (d + cos az) = the horizontal / vertical scale on
+                        # the eye line (1 at the centre): t = 1 keeps shapes true along the eye line everywhere. Only the
+                        # shader's VERTICAL source coordinate changes (source v / (1 - t + t k)); the source the game
+                        # renders is the same, so the centre and the sharpness stay; a bit of the source's top /
+                        # bottom at the far sides goes unused. 0 = the old shader byte for byte.
 
 
 def d_for_vertical(fov, vfov, aspect=16 / 9):
@@ -66,6 +91,10 @@ CHASE_DISTANCE = 0.84          # chase camera distance vs stock (all views that 
                                  # 2026-09-26: at 100 deg tall the car looked "a bit far"; 0.84 = the
                                  # car's on-screen size in the original game (453 vs 540 px/rad).
 
+ARROW_HEIGHT = 82.0             # race arrow: % of the way from the screen centre to the top (stock 90 deg view: 75).
+                                 # 2026-11-13 player: "a bit to the top", and it sank as the FOV grew -> kept at
+                                 # this place at any vertical FOV.
+
 TECH_NAME = "techPanini"
 
 # ---- the player's settings (2026-09-27, control panel crpanel.py / `racemod.py setup`) ---------
@@ -75,8 +104,8 @@ TECH_NAME = "techPanini"
 # on the GPU at 120/140/160/170 deg (paninitest.py), supersampling 1.0 / 1.333 / 2.0, and the
 # vertical FOV between standard Panini (d = 1) and nearly rectilinear (d = 0.05); supersampling
 # 1.0 / 1.333 / 2.0 in play, 4.0 on the GPU.
-DEFAULTS = dict(fov=PANINI_FOV, vfov=PANINI_VFOV, scale=RENDER_SCALE, chase=CHASE_DISTANCE)
-LIMITS = dict(fov=(120.0, 170.0), scale=(1.0, 4.0), chase=(0.5, 1.2))
+DEFAULTS = dict(fov=PANINI_FOV, vfov=PANINI_VFOV, scale=RENDER_SCALE, chase=CHASE_DISTANCE, arrow=ARROW_HEIGHT)
+LIMITS = dict(fov=(120.0, 170.0), scale=(1.0, 4.0), chase=(0.5, 1.2), arrow=(50.0, 95.0))
 # scale up to 4 (player 2026-09-27): GPU-proven at 160 and 170 deg (paninitest, 7680x4320 source,
 # 0.0008 px), 265 MB of VRAM at 1080p; 180 deg stays impossible (one flat render: tan 90 = inf).
 D_MIN = 0.05
@@ -89,14 +118,15 @@ def vfov_range(fov, aspect=16 / 9):
     return math.ceil(h(1.0) * 10) / 10, math.floor(h(D_MIN) * 10) / 10
 
 
-def configure(fov=None, vfov=None, scale=None, chase=None):
-    """Set the four settings (None = default) after checking them; raises ValueError."""
-    global PANINI_FOV, PANINI_VFOV, PANINI_D, RENDER_SCALE, CHASE_DISTANCE
+def configure(fov=None, vfov=None, scale=None, chase=None, arrow=None):
+    """Set the five settings (None = default) after checking them; raises ValueError."""
+    global PANINI_FOV, PANINI_VFOV, PANINI_D, RENDER_SCALE, CHASE_DISTANCE, ARROW_HEIGHT
     fov = float(DEFAULTS["fov"] if fov is None else fov)
     vfov = DEFAULTS["vfov"] if vfov is None else float(vfov)
     scale = float(DEFAULTS["scale"] if scale is None else scale)
     chase = float(DEFAULTS["chase"] if chase is None else chase)
-    for name, v in (("fov", fov), ("scale", scale), ("chase", chase)):
+    arrow = float(DEFAULTS["arrow"] if arrow is None else arrow)
+    for name, v in (("fov", fov), ("scale", scale), ("chase", chase), ("arrow", arrow)):
         lo, hi = LIMITS[name]
         if not lo <= v <= hi:
             raise ValueError(f"Panini {name} {v:g} is outside {lo:g}..{hi:g}")
@@ -105,10 +135,17 @@ def configure(fov=None, vfov=None, scale=None, chase=None):
         raise ValueError(f"Panini vertical FOV {vfov:g} is outside {lo:g}..{hi:g} at {fov:g} wide")
     d = d_for_vertical(fov, vfov)
     PANINI_FOV, PANINI_VFOV, PANINI_D, RENDER_SCALE, CHASE_DISTANCE = fov, vfov, d, scale, chase
+    ARROW_HEIGHT = arrow
 
 
 def settings():
-    return dict(fov=PANINI_FOV, vfov=PANINI_VFOV, scale=RENDER_SCALE, chase=CHASE_DISTANCE)
+    return dict(fov=PANINI_FOV, vfov=PANINI_VFOV, scale=RENDER_SCALE, chase=CHASE_DISTANCE, arrow=ARROW_HEIGHT)
+
+
+def arrow_up():
+    """the race arrow's camera-space height (its distance ahead is the game's 0.5) for ARROW_HEIGHT at this vertical
+    FOV: on the centre column Panini is rectilinear, so the screen place is up / 0.5 / tan(vfov / 2)"""
+    return 0.5 * ARROW_HEIGHT / 100.0 * math.tan(math.radians(PANINI_VFOV / 2))
 
 
 # ---- sharpness maths for the control panel's calculator (player 2026-09-27: "a calculator ... so I
@@ -173,6 +210,75 @@ def factor(cx, p):
     return p["g"] * (1.0 + d / clon)
 
 
+def vsqueeze(cx, p, t=None):
+    """1 - t + t k at output column cx: the General Panini height scale (k from cos az, float64)"""
+    t = PANINI_SQUEEZE if t is None else t
+    if t == "hard":
+        return factor(cx, p) / factor(0.0, p)          # = 1 / (S cos az) relative to plain Panini
+    x = 2.0 * cx * p["xe"]
+    k2 = x * x * p["inv2"]
+    d = p["d"]
+    clon = (-k2 * d + math.sqrt(1.0 + k2 * (1.0 - d * d))) / (k2 + 1.0)
+    return 1.0 - t + t * (d * clon + 1.0) / (d + clon)
+
+
+def edge_c0(p, edge_from=None):
+    """the output column (cx, 0..0.5) that sits edge_from degrees to the side"""
+    a = math.radians(PANINI_EDGE_FROM if edge_from is None else edge_from)
+    d = p["d"]
+    return (d + 1) * math.sin(a) / (d + math.cos(a)) / (2.0 * p["xe"])
+
+
+def edge_weight(cx, p, blend=None, edge_from=None):
+    """the share of plain Panini in the vertical factor at output column cx (hard squeeze only): 0 in the middle,
+    smoothstep from the edge_from column to blend at the screen edge"""
+    blend = PANINI_EDGE_BLEND if blend is None else blend
+    c0 = edge_c0(p, edge_from)
+    a = min(max((abs(cx) - c0) / (0.5 - c0), 0.0), 1.0)
+    return blend * a * a * (3.0 - 2.0 * a)
+
+
+def vfactor(cx, p, t=None, blend=None):
+    """source v offset / output v offset at output column cx: F(cx) / (1 - t + t k); for the hard squeeze F(0), faded
+    toward plain Panini's F(cx) near the edges (edge_weight)"""
+    t = PANINI_SQUEEZE if t is None else t
+    if t == "hard":
+        f0 = factor(0.0, p)
+        return f0 + edge_weight(cx, p, blend) * (factor(cx, p) - f0)
+    return factor(cx, p) / vsqueeze(cx, p, t)
+
+
+def project(x, y, z, p, t=None, blend=None):
+    """a camera-space point (x right, y up, z ahead) -> output (X, Y) in Panini units (centre scale 1, X = +-xe at the
+    screen edges): the installed lens, for pictures and checks"""
+    t = PANINI_SQUEEZE if t is None else t
+    d = p["d"]
+    az = math.atan2(x, z)
+    c = math.cos(az)
+    S = (d + 1) / (d + c)
+    X = S * math.sin(az)
+    plain = S * y / math.hypot(x, z)
+    if t == "hard":
+        w = edge_weight(X / (2.0 * p["xe"]), p, blend)
+        return X, (y / max(z, 1e-6)) * (1.0 - w) + plain * w
+    return X, plain * (1.0 - t + t * (d * c + 1) / (d + c))
+
+
+def eye_line_wide(az, p, t=None):
+    """How many times WIDER than tall a small thing on the eye line looks at azimuth `az` (radians): the
+    horizontal scale dX/daz over the vertical one (plain S, x (1 - t + t k), or 1 / cos az for the hard squeeze)"""
+    t = PANINI_SQUEEZE if t is None else t
+    d, c = p["d"], math.cos(az)
+    dx = (d + 1) * (d * c + 1) / (d + c) ** 2
+    s = (d + 1) / (d + c)
+    if t == "hard":
+        w = edge_weight(s * math.sin(az) / (2.0 * p["xe"]), p)
+        dy = (1.0 - w) / c + w * s
+    else:
+        dy = s * (1.0 - t + t * (d * c + 1) / (d + c))
+    return dx / dy
+
+
 def edge_squeeze(p):
     """Source pixels per output pixel, horizontally, at the screen edge (the worst case)."""
     e = 1e-6
@@ -196,7 +302,7 @@ def model(u, v, w_px, p, ss=None):
     cx = u - 0.5
     f = factor(cx, p)
     su = 0.5 + cx * f
-    sv = 0.5 + (v - 0.5) * f
+    sv = 0.5 + (v - 0.5) * vfactor(cx, p)
     h = 0.5 / w_px
     left = (cx - h) * factor(cx - h, p)
     right = (cx + h) * factor(cx + h, p)
@@ -207,15 +313,18 @@ def _f(x):
     return f"{x:.9g}"
 
 
-def technique_text(fov=None, d=None, ss=None):
+def technique_text(fov=None, d=None, ss=None, squeeze=None, blend=None):
     """The technique appended to RenderTechniques_20.dat in memory. Same dialect as the game's own
     techGlowScreen: vs_1_1 / ps_2_0 asm blocks, legacy state names. c0 (VS) = (-1/W, 1/H, 0, 0),
     set by the pass code: shifts the quad half a pixel (D3D9 texel/pixel centres) and reaches the
     pixel shader as t1 (the pixel width for the footprint)."""
     fov = PANINI_FOV if fov is None else fov        # resolved now: the settings can change after import
     d = PANINI_D if d is None else d
+    sq = PANINI_SQUEEZE if squeeze is None else squeeze
     p = params(fov, d)
-    c0 = ", ".join(_f(x) for x in (0.5, 2 * p["xe"], p["inv2"], 0.0))
+    hard = sq == "hard"
+    # c0.w: unused (0) before; the hard squeeze's one vertical factor F(0) = Xe / tanE
+    c0 =", ".join(_f(x) for x in (0.5, 2 * p["xe"], p["inv2"], factor(0.0, p) if hard else 0.0))
     c1 = ", ".join(_f(x) for x in (1.0, -d, d, p["g"]))
     n = taps(p, ss)
     c3 =", ".join(_f(x) for x in (0.0, 1 - d * d, 1.0, 1.0 / n))    # ps_2_0: ONE constant register per instruction
@@ -236,9 +345,28 @@ def technique_text(fov=None, d=None, ss=None):
     tap_lines += [f"texld {r}, {r}, s0" for r in regs]
     tap_lines += [f"add r9, r9, {r}" for r in regs[1:]]
     tap_code = "".join(f"{t}{t}{t}{l}\n" for l in tap_lines)
+    # General Panini: r5.x (the centre column's factor) /= 1 - t + t k, k = (d clon + 1) / (d + clon); r3.x = clon,
+    # r4 is free here. c6 = (t, 1 - t). t = 0: nothing emitted (the old shader byte for byte)
+    vsq = "" if sq == 0 or hard else "".join(f"{t}{t}{t}{l}\n" for l in (
+        "add r4.x, r3.x, c1.z", "rcp r4.x, r4.x", "mad r4.y, r3.x, c1.z, c1.x", "mul r4.x, r4.y, r4.x",
+        "mad r4.x, r4.x, c6.x, c6.y", "rcp r4.x, r4.x", "mul r5.x, r5.x, r4.x"))
+    c6 = "" if sq == 0 or hard else f"{t}{t}{t}def c6, {_f(sq)}, {_f(1 - sq)}, 0, 0\n"
+    # the vertical source offset: x F(cx) (/ squeeze), or x F(0) for the hard squeeze (every horizontal line straight)
+    vmul = "c0.w" if hard else "r5.x"
+    # hard + edge blend: V = F(0) + w (F(cx) - F(0)), w = blend * smoothstep((|cx| - c0) / (0.5 - c0)); r1.x = cx,
+    # r5.x = F(cx), r4 free. c6 = (1 / (0.5 - c0), -c0 / (0.5 - c0), -2, 3), c7.x = blend
+    blend = PANINI_EDGE_BLEND if blend is None else blend
+    if hard and blend > 0:
+        c0e = edge_c0(p)
+        vsq = "".join(f"{t}{t}{t}{l}\n" for l in (
+            "abs r4.x, r1.x", "mad_sat r4.x, r4.x, c6.x, c6.y", "mul r4.y, r4.x, r4.x", "mad r4.x, r4.x, c6.z, c6.w",
+            "mul r4.x, r4.x, r4.y", "mul r4.x, r4.x, c7.x", "add r4.y, r5.x, -c0.w", "mad r4.x, r4.x, r4.y, c0.w"))
+        c6 = (f"{t}{t}{t}def c6, {_f(1 / (0.5 - c0e))}, {_f(-c0e / (0.5 - c0e))}, -2, 3\n"
+              f"{t}{t}{t}def c7, {_f(blend)}, 0, 0, 0\n")
+        vmul = "r4.x"
     lines = f"""
 /////////////////////////////////////////////////////////////////
-// Panini projection (racemod extra `panini`): {fov:g} deg horizontal, d = {d:g}
+// Panini projection (racemod extra `panini`): {fov:g} deg horizontal, d = {d:g}{(", hard vertical squeeze (straight horizontals)" + (f", edges fade to plain from {PANINI_EDGE_FROM:g} deg x {blend:g}" if blend > 0 else "")) if hard else (f", vertical squeeze {sq:g}" if sq else "")}
 /////////////////////////////////////////////////////////////////
 technique {TECH_NAME}
 {{
@@ -269,7 +397,7 @@ technique {TECH_NAME}
 {t}{t}{t}def c3, {c3}
 {t}{t}{t}def c4, {c4}
 {t}{t}{t}def c5, {c5}
-{t}{t}{t}dcl t0.xy
+{c6}{t}{t}{t}dcl t0.xy
 {t}{t}{t}dcl t1.xy
 {t}{t}{t}dcl_2d s0
 {t}{t}{t}abs r0.x, t1.x
@@ -298,7 +426,7 @@ technique {TECH_NAME}
 {t}{t}{t}mul r6.xyz, r1, r5
 {t}{t}{t}add r7.x, r6.z, -r6.y
 {t}{t}{t}add r2.x, t0.y, -c0.x
-{t}{t}{t}mul r2.x, r2.x, r5.x
+{vsq}{t}{t}{t}mul r2.x, r2.x, {vmul}
 {t}{t}{t}add r8.y, r2.x, c0.x
 {t}{t}{t}add r2.y, r6.x, c0.x
 {tap_code}{t}{t}{t}mul r9, r9, c3.w
@@ -322,9 +450,9 @@ technique {TECH_NAME}
     return lines.replace("\n", "\r\n")
 
 
-def shader_asm(which, fov=None, d=None, ss=None):
+def shader_asm(which, fov=None, d=None, ss=None, squeeze=None, blend=None):
     """The bare vs/ps asm from technique_text (for assembling outside an effect)."""
-    txt = technique_text(fov, d, ss).replace("\r\n", "\n")
+    txt = technique_text(fov, d, ss, squeeze, blend).replace("\r\n", "\n")
     key = "VertexShader=" if which == "vs" else "PixelShader="
     body = txt.split(key, 1)[1].split("{", 1)[1].split("};", 1)[0]
     return "\n".join(l.strip() for l in body.strip().splitlines()) + "\n"
