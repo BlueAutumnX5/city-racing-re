@@ -79,6 +79,15 @@ def step_paths():
 
 def step_pristine(man):
     """The tools rebuild every mod from the untouched files in <backups>\\2026-09-20_original-native."""
+    configured = os.environ.get("CR_SETUP_EXE")
+    exe_name = "crsetup.exe" if os.name == "nt" else "crsetup"
+    candidates = [configured] if configured else []
+    candidates.extend(os.path.join(HERE, "rust", "crsetup", "target", profile, exe_name)
+                     for profile in ("release", "debug"))
+    for exe in candidates:
+        if exe and os.path.isfile(exe):
+            return subprocess.run([exe, "backup"], cwd=HERE).returncode == 0
+
     print("== Pristine backup (what every mod is rebuilt from)")
     os.makedirs(crpaths.BACKUPS, exist_ok=True)
     if os.path.isfile(crpaths.STOCK_EXE):

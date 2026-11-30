@@ -1,0 +1,13 @@
+[package]
+name = "crsetup"
+version = "0.1.0"
+edition = "2021"
+description = "Rust setup and pristine backup verification for City Racing RE"
+
+[dependencies]
+crpaths = { path = "../crpaths" }
+sha2 = "0.11"
+
+[[bin]]
+name = "crsetup"
+path = "src/main.rs"

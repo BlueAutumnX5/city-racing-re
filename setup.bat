@@ -48,6 +48,11 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+where cargo >nul 2>nul
+if not errorlevel 1 (
+    cargo build --manifest-path "%~dp0rust\crsetup\Cargo.toml" --bin crsetup
+    if not errorlevel 1 set "CR_SETUP_EXE=%~dp0rust\crsetup\target\debug\crsetup.exe"
+)
 ".venv\Scripts\python.exe" crsetup.py %*
 set RC=%errorlevel%
 echo.
