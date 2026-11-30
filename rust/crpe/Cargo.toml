@@ -1,0 +1,13 @@
+[package]
+name = "crpe"
+version = "0.1.0"
+edition = "2021"
+description = "Checked PE32 address mapping and x86 diagnostics for City Racing tools"
+
+[dependencies]
+crpaths = { path = "../crpaths" }
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "intel"] }
+
+[[bin]]
+name = "pdis"
+path = "src/bin/pdis.rs"
