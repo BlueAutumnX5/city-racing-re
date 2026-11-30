@@ -1,0 +1,16 @@
+[package]
+name = "crgui"
+version = "0.1.0"
+edition = "2021"
+description = "Rust desktop user interfaces for City Racing RE"
+
+[dependencies]
+crcar = { path = "../crcar" }
+crpaths = { path = "../crpaths" }
+egui-macroquad = "0.17.3"
+macroquad = "0.4.16"
+serde_json = "1"
+
+[[bin]]
+name = "cr-tuner"
+path = "src/bin/cr-tuner.rs"

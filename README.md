@@ -39,6 +39,7 @@ If the installed game is already modded, setup can't take the pristine copy from
 | `RE Control Panel.bat` | Every extra with its settings, the chaos switch, and Apply |
 | `Race Chaos.bat` | The same as the panel, from the command line (`racemod.py`) |
 | `Car Tuner.bat` / `Map Editor.bat` | Edit the car stats in `Objects.pak` / the roads and routes in `World.pak` |
+| `Car Tuner Rust.bat` | Build and run the Rust Car Tuner UI (development build; the Python launcher remains available during migration) |
 | `Night Mode (live).bat`, `Headlight Sliders (live).bat` | Live tweaks in memory while the game runs |
 | `CPU Profile.bat`, `Stutter Profiler.bat` | Read-only performance profiling |
 | `build.bat` | Rebuilds `crdrive.dll` with Rust and refreshes `bin\crdrive.dll` |
